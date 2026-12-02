@@ -1,8 +1,19 @@
+using System.Text.Json.Serialization;
+using MassNotification.CampaignApi.Extensions;
+
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+});
+
+builder.Services.AddDatabase(builder.Configuration);
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
+
+await app.ApplyDatabaseMigrationsAsync();
 
 app.MapGet("/", () => Results.Ok(new
 {
@@ -13,7 +24,7 @@ app.MapGet("/", () => Results.Ok(new
 
 app.MapHealthChecks("/health/live");
 
-app.Run();
+await app.RunAsync();
 
 public partial class Program
 {
