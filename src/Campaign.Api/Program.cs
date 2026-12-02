@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using MassNotification.CampaignApi.Endpoints;
 using MassNotification.CampaignApi.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -23,6 +24,7 @@ app.MapGet("/", () => Results.Ok(new
 }));
 
 app.MapHealthChecks("/health/live");
+app.MapCampaignEndpoints();
 
 await app.RunAsync();
 
