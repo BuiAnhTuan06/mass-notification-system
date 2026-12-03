@@ -3,8 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using MassNotification.CampaignApi.Data;
 using MassNotification.CampaignApi.Domain.Entities;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
+using MassNotification.UnitTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shared.Contracts.Campaigns;
@@ -15,23 +14,6 @@ namespace MassNotification.UnitTests;
 public class CreateCampaignEndpointTests
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
-    private sealed class CampaignApiTestFactory : WebApplicationFactory<Program>
-    {
-        private readonly string _databaseName = $"campaigns-test-{Guid.NewGuid():N}";
-
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseSetting("ConnectionStrings:Postgres", string.Empty);
-            builder.UseSetting("Database:AutoMigrate", "false");
-
-            builder.ConfigureServices(services =>
-            {
-                services.AddDbContext<NotificationDbContext>(options =>
-                    options.UseInMemoryDatabase(_databaseName));
-            });
-        }
-    }
 
     [Fact]
     public async Task PostCampaigns_ValidEmailCampaignWithDuplicates_Returns201AndPersistsNormalizedRecipients()

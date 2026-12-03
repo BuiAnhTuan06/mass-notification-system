@@ -1,7 +1,9 @@
 using MassNotification.CampaignApi.Campaigns;
 using MassNotification.CampaignApi.Data;
 using MassNotification.CampaignApi.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
 using Shared.Contracts.Campaigns;
+using Shared.Contracts.Common;
 using Shared.Contracts.Enums;
 
 namespace MassNotification.CampaignApi.Endpoints;
@@ -11,6 +13,8 @@ namespace MassNotification.CampaignApi.Endpoints;
 /// </summary>
 public static class CampaignEndpoints
 {
+    private const int MaxPageSize = 100;
+
     public static IEndpointRouteBuilder MapCampaignEndpoints(this IEndpointRouteBuilder app)
     {
         RouteGroupBuilder group = app.MapGroup("/campaigns")
@@ -19,6 +23,11 @@ public static class CampaignEndpoints
         group.MapPost("/", CreateCampaignAsync)
             .WithName("CreateCampaign")
             .Produces<CreateCampaignResponse>(StatusCodes.Status201Created)
+            .ProducesValidationProblem();
+
+        group.MapGet("/", GetCampaignsAsync)
+            .WithName("GetCampaigns")
+            .Produces<PagedResponse<CampaignSummaryResponse>>(StatusCodes.Status200OK)
             .ProducesValidationProblem();
 
         return app;
@@ -89,5 +98,124 @@ public static class CampaignEndpoints
         );
 
         return Results.Created($"/campaigns/{campaign.Id}", response);
+    }
+
+    private static async Task<IResult> GetCampaignsAsync(
+        NotificationDbContext dbContext,
+        string? status = null,
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        Dictionary<string, string[]> errors = new(StringComparer.Ordinal);
+
+        if (page < 1)
+        {
+            errors["page"] = ["Số trang (page) phải lớn hơn hoặc bằng 1."];
+        }
+
+        if (pageSize < 1 || pageSize > MaxPageSize)
+        {
+            errors["pageSize"] = [$"Kích thước trang (pageSize) phải nằm trong khoảng từ 1 đến {MaxPageSize}."];
+        }
+
+        CampaignStatus? parsedStatus = null;
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            string trimmedStatus = status.Trim();
+            if (int.TryParse(trimmedStatus, out _)
+                || !Enum.TryParse<CampaignStatus>(trimmedStatus, ignoreCase: true, out CampaignStatus parsed)
+                || !Enum.IsDefined(parsed))
+            {
+                errors["status"] = ["Trạng thái lọc không hợp lệ (chỉ hỗ trợ Draft, Running hoặc Completed)."];
+            }
+            else
+            {
+                parsedStatus = parsed;
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return Results.ValidationProblem(errors);
+        }
+
+        IQueryable<Campaign> query = dbContext.Campaigns.AsNoTracking();
+        if (parsedStatus.HasValue)
+        {
+            query = query.Where(c => c.Status == parsedStatus.Value);
+        }
+
+        int totalCount = await query.CountAsync(cancellationToken);
+
+        var pageRows = await query
+            .OrderByDescending(c => c.CreatedAtUtc)
+            .ThenByDescending(c => c.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(c => new
+            {
+                c.Id,
+                c.Name,
+                c.Channel,
+                c.Subject,
+                c.Status,
+                c.TotalRecipients,
+                c.CreatedAtUtc,
+                c.StartedAtUtc,
+                c.CompletedAtUtc
+            })
+            .ToListAsync(cancellationToken);
+
+        Dictionary<(Guid CampaignId, DeliveryStatus Status), int> countsByCampaign = new();
+        if (pageRows.Count > 0)
+        {
+            Guid[] campaignIds = pageRows.Select(c => c.Id).ToArray();
+            var groupedCounts = await dbContext.Deliveries
+                .AsNoTracking()
+                .Where(d => campaignIds.Contains(d.CampaignId))
+                .GroupBy(d => new { d.CampaignId, d.Status })
+                .Select(g => new
+                {
+                    g.Key.CampaignId,
+                    g.Key.Status,
+                    Count = g.Count()
+                })
+                .ToListAsync(cancellationToken);
+
+            foreach (var row in groupedCounts)
+            {
+                countsByCampaign[(row.CampaignId, row.Status)] = row.Count;
+            }
+        }
+
+        List<CampaignSummaryResponse> items = pageRows
+            .Select(c => new CampaignSummaryResponse(
+                c.Id,
+                c.Name,
+                c.Channel,
+                c.Subject,
+                c.Status,
+                c.TotalRecipients,
+                countsByCampaign.GetValueOrDefault((c.Id, DeliveryStatus.Pending)),
+                countsByCampaign.GetValueOrDefault((c.Id, DeliveryStatus.Sent)),
+                countsByCampaign.GetValueOrDefault((c.Id, DeliveryStatus.Failed)),
+                c.CreatedAtUtc,
+                c.StartedAtUtc,
+                c.CompletedAtUtc
+            ))
+            .ToList();
+
+        int totalPages = totalCount == 0
+            ? 0
+            : (int)Math.Ceiling((double)totalCount / pageSize);
+
+        return Results.Ok(new PagedResponse<CampaignSummaryResponse>(
+            items,
+            totalCount,
+            page,
+            pageSize,
+            totalPages
+        ));
     }
 }
