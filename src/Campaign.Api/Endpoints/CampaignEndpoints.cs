@@ -30,6 +30,11 @@ public static class CampaignEndpoints
             .Produces<PagedResponse<CampaignSummaryResponse>>(StatusCodes.Status200OK)
             .ProducesValidationProblem();
 
+        group.MapGet("/{id:guid}", GetCampaignByIdAsync)
+            .WithName("GetCampaignById")
+            .Produces<CampaignDetailResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         return app;
     }
 
@@ -217,5 +222,55 @@ public static class CampaignEndpoints
             pageSize,
             totalPages
         ));
+    }
+
+    private static async Task<IResult> GetCampaignByIdAsync(
+        Guid id,
+        NotificationDbContext dbContext,
+        CancellationToken cancellationToken)
+    {
+        Campaign? campaign = await dbContext.Campaigns
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+
+        if (campaign is null)
+        {
+            return Results.Problem(
+                title: "Không tìm thấy chiến dịch.",
+                detail: $"Chiến dịch với mã '{id}' không tồn tại.",
+                statusCode: StatusCodes.Status404NotFound);
+        }
+
+        var statusCounts = await dbContext.Deliveries
+            .AsNoTracking()
+            .Where(d => d.CampaignId == id)
+            .GroupBy(d => d.Status)
+            .Select(g => new
+            {
+                Status = g.Key,
+                Count = g.Count()
+            })
+            .ToListAsync(cancellationToken);
+
+        Dictionary<DeliveryStatus, int> countByStatus = statusCounts.ToDictionary(x => x.Status, x => x.Count);
+
+        CampaignDetailResponse response = new(
+            campaign.Id,
+            campaign.Name,
+            campaign.Channel,
+            campaign.Subject,
+            campaign.Body,
+            campaign.Status,
+            campaign.TotalRecipients,
+            countByStatus.GetValueOrDefault(DeliveryStatus.Pending),
+            countByStatus.GetValueOrDefault(DeliveryStatus.Sent),
+            countByStatus.GetValueOrDefault(DeliveryStatus.Failed),
+            campaign.CreatedAtUtc,
+            campaign.StartedAtUtc,
+            campaign.CompletedAtUtc,
+            campaign.UpdatedAtUtc
+        );
+
+        return Results.Ok(response);
     }
 }
