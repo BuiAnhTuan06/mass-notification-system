@@ -43,6 +43,39 @@ services:
       retries: 5
       start_period: 15s
 
+  campaign-api:
+    build:
+      context: .
+      dockerfile: src/Campaign.Api/Dockerfile
+    image: mass-notification/campaign-api:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=${POSTGRES_DB:-mass_notification_db};Username=${POSTGRES_USER:-notification_user};Password=${POSTGRES_PASSWORD:-notification_pass_dev}
+      Database__AutoMigrate: "true"
+      RabbitMq__HostName: rabbitmq
+      RabbitMq__Port: "5672"
+      RabbitMq__UserName: ${RABBITMQ_DEFAULT_USER:-notification_rmq}
+      RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS:-notification_rmq_dev}
+      RabbitMq__VirtualHost: ${RABBITMQ_DEFAULT_VHOST:-/}
+      Auth__ApiKey: ${AUTH_API_KEY:-dev-admin-api-key-change-me}
+    ports:
+      - "${API_HOST_PORT:-5080}:8080"
+    networks:
+      - notification-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health/live > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
 networks:
   notification-net:
     name: notification-net

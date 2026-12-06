@@ -16,3 +16,4 @@ docs/
 ke-hoach/
 *.md
 LICENSE
+dotnet-tools.json
