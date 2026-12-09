@@ -64,6 +64,7 @@ services:
       RabbitMq__UserName: ${RABBITMQ_DEFAULT_USER:-notification_rmq}
       RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS:-notification_rmq_dev}
       RabbitMq__VirtualHost: ${RABBITMQ_DEFAULT_VHOST:-/}
+      RabbitMq__RetryDelayMs: "${RABBITMQ_RETRY_DELAY_MS:-5000}"
       Auth__ApiKey: ${AUTH_API_KEY:-dev-admin-api-key-change-me}
     ports:
       - "${API_HOST_PORT:-5080}:8080"
