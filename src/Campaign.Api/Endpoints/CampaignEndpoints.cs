@@ -4,6 +4,7 @@ using MassNotification.CampaignApi.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Shared.Contracts.Campaigns;
 using Shared.Contracts.Common;
+using Shared.Contracts.Constants;
 using Shared.Contracts.Enums;
 
 namespace MassNotification.CampaignApi.Endpoints;
@@ -34,6 +35,12 @@ public static class CampaignEndpoints
             .WithName("GetCampaignById")
             .Produces<CampaignDetailResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/{id:guid}/start", StartCampaignAsync)
+            .WithName("StartCampaign")
+            .Produces<StartCampaignResponse>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         return app;
     }
@@ -272,5 +279,42 @@ public static class CampaignEndpoints
         );
 
         return Results.Ok(response);
+    }
+
+    private static async Task<IResult> StartCampaignAsync(
+        Guid id,
+        HttpContext httpContext,
+        CampaignJobGenerator jobGenerator,
+        CancellationToken cancellationToken)
+    {
+        string? correlationId = httpContext.Request.Headers[MessagingConstants.CorrelationIdHeader].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(correlationId))
+        {
+            correlationId = $"corr-{Guid.CreateVersion7():N}";
+        }
+        else
+        {
+            correlationId = correlationId.Trim();
+        }
+
+        httpContext.Response.Headers[MessagingConstants.CorrelationIdHeader] = correlationId;
+
+        CampaignJobGenerator.StartResult result = await jobGenerator.StartCampaignAsync(
+            id,
+            correlationId,
+            cancellationToken);
+
+        return result.Outcome switch
+        {
+            CampaignJobGenerator.StartOutcome.NotFound => Results.Problem(
+                title: "Không tìm thấy chiến dịch.",
+                detail: $"Chiến dịch với mã '{id}' không tồn tại.",
+                statusCode: StatusCodes.Status404NotFound),
+            CampaignJobGenerator.StartOutcome.InvalidState => Results.Problem(
+                title: "Không thể kích hoạt chiến dịch.",
+                detail: $"Chiến dịch '{id}' đang ở trạng thái '{result.CurrentStatus}', chỉ cho phép kích hoạt từ trạng thái 'Draft'.",
+                statusCode: StatusCodes.Status409Conflict),
+            _ => Results.Accepted($"/campaigns/{id}", result.Response)
+        };
     }
 }

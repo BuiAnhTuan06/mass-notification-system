@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using MassNotification.CampaignApi.Campaigns;
 using MassNotification.CampaignApi.Endpoints;
 using MassNotification.CampaignApi.Extensions;
 
@@ -11,6 +12,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 
 builder.Services.AddDatabase(builder.Configuration);
 builder.Services.AddRabbitMqMessaging(builder.Configuration);
+builder.Services.AddScoped<CampaignJobGenerator>();
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
