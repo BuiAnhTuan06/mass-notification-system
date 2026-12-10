@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text.Json;
 using MassNotification.CampaignApi.Messaging;
 using Shared.Contracts.Constants;
@@ -15,11 +16,18 @@ internal sealed class RecordingNotificationPublisher : INotificationPublisher
 
     public ConcurrentQueue<NotificationJobMessage> PublishedMessages { get; } = new();
 
+    public Exception? NextException { get; set; }
+
     public Task PublishAsync(
         NotificationJobMessage message,
         string routingKey = MessagingConstants.SendRoutingKey,
         CancellationToken cancellationToken = default)
     {
+        if (NextException is not null)
+        {
+            return Task.FromException(NextException);
+        }
+
         PublishedMessages.Enqueue(message);
         return Task.CompletedTask;
     }
@@ -35,6 +43,11 @@ internal sealed class RecordingNotificationPublisher : INotificationPublisher
         string routingKey = MessagingConstants.SendRoutingKey,
         CancellationToken cancellationToken = default)
     {
+        if (NextException is not null)
+        {
+            return Task.FromException(NextException);
+        }
+
         NotificationJobMessage? message = JsonSerializer.Deserialize<NotificationJobMessage>(utf8JsonPayload.Span, JsonOptions);
         if (message is not null)
         {
@@ -42,5 +55,16 @@ internal sealed class RecordingNotificationPublisher : INotificationPublisher
         }
 
         return Task.CompletedTask;
+    }
+
+    public async Task WaitForCountAsync(int expectedCount, TimeSpan? timeout = null)
+    {
+        TimeSpan effectiveTimeout = timeout ?? TimeSpan.FromSeconds(3);
+        Stopwatch stopwatch = Stopwatch.StartNew();
+
+        while (PublishedMessages.Count < expectedCount && stopwatch.Elapsed < effectiveTimeout)
+        {
+            await Task.Delay(15);
+        }
     }
 }

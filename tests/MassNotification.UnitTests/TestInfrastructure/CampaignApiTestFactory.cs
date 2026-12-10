@@ -11,7 +11,9 @@ namespace MassNotification.UnitTests.TestInfrastructure;
 /// <summary>
 /// Factory khởi tạo Campaign.Api với EF Core InMemoryDatabase riêng và RecordingNotificationPublisher cho từng bài test.
 /// </summary>
-internal sealed class CampaignApiTestFactory(int? batchSize = null) : WebApplicationFactory<Program>
+internal sealed class CampaignApiTestFactory(
+    int? batchSize = null,
+    bool enableOutboxWorker = true) : WebApplicationFactory<Program>
 {
     private readonly string _databaseName = $"campaigns-test-{Guid.NewGuid():N}";
 
@@ -21,6 +23,8 @@ internal sealed class CampaignApiTestFactory(int? batchSize = null) : WebApplica
     {
         builder.UseSetting("ConnectionStrings:Postgres", string.Empty);
         builder.UseSetting("Database:AutoMigrate", "false");
+        builder.UseSetting("Outbox:Enabled", enableOutboxWorker ? "true" : "false");
+        builder.UseSetting("Outbox:PollIntervalMs", "50");
 
         if (batchSize.HasValue)
         {

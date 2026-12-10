@@ -1,25 +1,29 @@
+using System.Text.Json;
 using MassNotification.CampaignApi.Data;
 using MassNotification.CampaignApi.Domain.Entities;
 using MassNotification.CampaignApi.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Shared.Contracts.Campaigns;
-using Shared.Contracts.Constants;
 using Shared.Contracts.Enums;
 using Shared.Contracts.Messages;
 
 namespace MassNotification.CampaignApi.Campaigns;
 
 /// <summary>
-/// Xử lý kích hoạt chiến dịch và sinh các job gửi thông báo theo từng batch.
+/// Xử lý kích hoạt chiến dịch, sinh job Delivery (Pending) và OutboxMessage trong cùng transaction.
 /// </summary>
 public sealed class CampaignJobGenerator(
     NotificationDbContext dbContext,
-    INotificationPublisher publisher,
+    OutboxSignal outboxSignal,
     IConfiguration configuration,
     ILogger<CampaignJobGenerator> logger)
 {
     private const int DefaultBatchSize = 500;
+    private const string AggregateTypeDelivery = "Delivery";
+    private const string MessageTypeNotificationJob = nameof(NotificationJobMessage);
+
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
 
     public enum StartOutcome
     {
@@ -83,15 +87,17 @@ public sealed class CampaignJobGenerator(
 
             await dbContext.SaveChangesAsync(cancellationToken);
 
-            List<NotificationJobMessage> messagesToPublish = new(recipients.Count);
+            int totalQueued = 0;
 
             foreach (var batch in recipients.Chunk(batchSize))
             {
                 List<Delivery> deliveryBatch = new(batch.Length);
+                List<OutboxMessage> outboxBatch = new(batch.Length);
 
                 foreach (var recipient in batch)
                 {
                     Guid deliveryId = Guid.CreateVersion7();
+                    Guid messageId = Guid.CreateVersion7();
 
                     deliveryBatch.Add(new Delivery
                     {
@@ -105,8 +111,8 @@ public sealed class CampaignJobGenerator(
                         UpdatedAtUtc = startedAtUtc
                     });
 
-                    messagesToPublish.Add(new NotificationJobMessage(
-                        MessageId: Guid.CreateVersion7(),
+                    NotificationJobMessage job = new(
+                        MessageId: messageId,
                         DeliveryId: deliveryId,
                         CampaignId: campaign.Id,
                         RecipientId: recipient.Id,
@@ -119,16 +125,36 @@ public sealed class CampaignJobGenerator(
                         ManualRetryGeneration: 0,
                         CorrelationId: correlationId,
                         EnqueuedAtUtc: startedAtUtc
-                    ));
+                    );
+
+                    outboxBatch.Add(new OutboxMessage
+                    {
+                        Id = messageId,
+                        AggregateType = AggregateTypeDelivery,
+                        AggregateId = deliveryId,
+                        MessageType = MessageTypeNotificationJob,
+                        Payload = JsonSerializer.Serialize(job, WebJsonOptions),
+                        CorrelationId = correlationId,
+                        CreatedAtUtc = startedAtUtc,
+                        PublishAttempts = 0
+                    });
+
+                    totalQueued++;
                 }
 
                 dbContext.Deliveries.AddRange(deliveryBatch);
+                dbContext.OutboxMessages.AddRange(outboxBatch);
                 await dbContext.SaveChangesAsync(cancellationToken);
 
                 // Giải phóng ChangeTracker sau mỗi batch để giữ bộ nhớ ổn định khi danh sách lớn.
                 foreach (Delivery savedDelivery in deliveryBatch)
                 {
                     dbContext.Entry(savedDelivery).State = EntityState.Detached;
+                }
+
+                foreach (OutboxMessage savedOutbox in outboxBatch)
+                {
+                    dbContext.Entry(savedOutbox).State = EntityState.Detached;
                 }
             }
 
@@ -137,22 +163,22 @@ public sealed class CampaignJobGenerator(
                 await transaction.CommitAsync(cancellationToken);
             }
 
-            foreach (NotificationJobMessage job in messagesToPublish)
+            if (totalQueued > 0)
             {
-                await publisher.PublishAsync(job, MessagingConstants.SendRoutingKey, cancellationToken);
+                outboxSignal.Notify();
             }
 
             logger.LogInformation(
-                "Đã kích hoạt chiến dịch {CampaignId} (CorrelationId: {CorrelationId}): sinh {QueuedCount} job (batchSize={BatchSize}).",
+                "Đã kích hoạt chiến dịch {CampaignId} (CorrelationId: {CorrelationId}): lưu {QueuedCount} job vào Outbox (batchSize={BatchSize}).",
                 campaign.Id,
                 correlationId,
-                messagesToPublish.Count,
+                totalQueued,
                 batchSize);
 
             StartCampaignResponse response = new(
                 campaign.Id,
                 campaign.Status,
-                messagesToPublish.Count,
+                totalQueued,
                 startedAtUtc
             );
 

@@ -64,6 +64,8 @@ public class StartCampaignEndpointTests
         Assert.Equal(0, detail.SentCount);
         Assert.Equal(0, detail.FailedCount);
 
+        await factory.Publisher.WaitForCountAsync(5);
+
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         NotificationDbContext db = scope.ServiceProvider.GetRequiredService<NotificationDbContext>();
 
@@ -74,10 +76,17 @@ public class StartCampaignEndpointTests
         Assert.Equal(5, deliveries.Count);
         Assert.All(deliveries, d => Assert.Equal(DeliveryStatus.Pending, d.Status));
 
+        HashSet<Guid> deliveryIds = deliveries.Select(d => d.Id).ToHashSet();
+        List<OutboxMessage> outboxMessages = await db.OutboxMessages
+            .Where(o => deliveryIds.Contains(o.AggregateId))
+            .ToListAsync();
+
+        Assert.Equal(5, outboxMessages.Count);
+        Assert.All(outboxMessages, o => Assert.NotNull(o.ProcessedAtUtc));
+
         NotificationJobMessage[] published = factory.Publisher.PublishedMessages.ToArray();
         Assert.Equal(5, published.Length);
 
-        HashSet<Guid> deliveryIds = deliveries.Select(d => d.Id).ToHashSet();
         Assert.All(published, msg =>
         {
             Assert.Contains(msg.DeliveryId, deliveryIds);
@@ -128,6 +137,7 @@ public class StartCampaignEndpointTests
 
         HttpResponseMessage firstStart = await client.PostAsync($"/campaigns/{created.Id}/start", content: null);
         Assert.Equal(HttpStatusCode.Accepted, firstStart.StatusCode);
+        await factory.Publisher.WaitForCountAsync(2);
         Assert.Equal(2, factory.Publisher.PublishedMessages.Count);
 
         HttpResponseMessage secondStart = await client.PostAsync($"/campaigns/{created.Id}/start", content: null);
