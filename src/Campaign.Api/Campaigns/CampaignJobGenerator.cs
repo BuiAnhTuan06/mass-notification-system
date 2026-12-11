@@ -15,6 +15,7 @@ namespace MassNotification.CampaignApi.Campaigns;
 /// </summary>
 public sealed class CampaignJobGenerator(
     NotificationDbContext dbContext,
+    CampaignStateCoordinator stateCoordinator,
     OutboxSignal outboxSignal,
     IConfiguration configuration,
     ILogger<CampaignJobGenerator> logger)
@@ -35,7 +36,8 @@ public sealed class CampaignJobGenerator(
     public sealed record StartResult(
         StartOutcome Outcome,
         StartCampaignResponse? Response = null,
-        CampaignStatus? CurrentStatus = null
+        CampaignStatus? CurrentStatus = null,
+        string? ConflictDetail = null
     );
 
     public async Task<StartResult> StartCampaignAsync(
@@ -54,18 +56,35 @@ public sealed class CampaignJobGenerator(
 
         try
         {
-            Campaign? campaign = await dbContext.Campaigns
-                .FirstOrDefaultAsync(c => c.Id == campaignId, cancellationToken);
+            DateTimeOffset startedAtUtc = DateTimeOffset.UtcNow;
 
-            if (campaign is null)
+            CampaignStateCoordinator.TransitionAttemptResult transition =
+                await stateCoordinator.TryStartAsync(campaignId, startedAtUtc, cancellationToken);
+
+            if (transition.Outcome == CampaignStateCoordinator.TransitionOutcome.NotFound)
             {
                 return new StartResult(StartOutcome.NotFound);
             }
 
-            if (campaign.Status != CampaignStatus.Draft)
+            if (transition.Outcome == CampaignStateCoordinator.TransitionOutcome.Conflict)
             {
-                return new StartResult(StartOutcome.InvalidState, CurrentStatus: campaign.Status);
+                return new StartResult(
+                    StartOutcome.InvalidState,
+                    CurrentStatus: transition.CurrentStatus,
+                    ConflictDetail: transition.ErrorDetail);
             }
+
+            var campaignInfo = await dbContext.Campaigns
+                .AsNoTracking()
+                .Where(c => c.Id == campaignId)
+                .Select(c => new
+                {
+                    c.Id,
+                    c.Channel,
+                    c.Subject,
+                    c.Body
+                })
+                .FirstAsync(cancellationToken);
 
             var recipients = await dbContext.Recipients
                 .AsNoTracking()
@@ -79,13 +98,6 @@ public sealed class CampaignJobGenerator(
                     r.DisplayName
                 })
                 .ToListAsync(cancellationToken);
-
-            DateTimeOffset startedAtUtc = DateTimeOffset.UtcNow;
-            campaign.Status = CampaignStatus.Running;
-            campaign.StartedAtUtc = startedAtUtc;
-            campaign.UpdatedAtUtc = startedAtUtc;
-
-            await dbContext.SaveChangesAsync(cancellationToken);
 
             int totalQueued = 0;
 
@@ -102,7 +114,7 @@ public sealed class CampaignJobGenerator(
                     deliveryBatch.Add(new Delivery
                     {
                         Id = deliveryId,
-                        CampaignId = campaign.Id,
+                        CampaignId = campaignInfo.Id,
                         RecipientId = recipient.Id,
                         Status = DeliveryStatus.Pending,
                         AttemptCount = 0,
@@ -114,13 +126,13 @@ public sealed class CampaignJobGenerator(
                     NotificationJobMessage job = new(
                         MessageId: messageId,
                         DeliveryId: deliveryId,
-                        CampaignId: campaign.Id,
+                        CampaignId: campaignInfo.Id,
                         RecipientId: recipient.Id,
-                        Channel: campaign.Channel,
+                        Channel: campaignInfo.Channel,
                         RecipientAddress: recipient.Address,
                         RecipientName: recipient.DisplayName,
-                        Subject: campaign.Subject,
-                        Body: campaign.Body,
+                        Subject: campaignInfo.Subject,
+                        Body: campaignInfo.Body,
                         RetryAttempt: 0,
                         ManualRetryGeneration: 0,
                         CorrelationId: correlationId,
@@ -170,14 +182,14 @@ public sealed class CampaignJobGenerator(
 
             logger.LogInformation(
                 "Đã kích hoạt chiến dịch {CampaignId} (CorrelationId: {CorrelationId}): lưu {QueuedCount} job vào Outbox (batchSize={BatchSize}).",
-                campaign.Id,
+                campaignInfo.Id,
                 correlationId,
                 totalQueued,
                 batchSize);
 
             StartCampaignResponse response = new(
-                campaign.Id,
-                campaign.Status,
+                campaignInfo.Id,
+                CampaignStatus.Running,
                 totalQueued,
                 startedAtUtc
             );

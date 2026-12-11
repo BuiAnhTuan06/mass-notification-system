@@ -312,7 +312,8 @@ public static class CampaignEndpoints
                 statusCode: StatusCodes.Status404NotFound),
             CampaignJobGenerator.StartOutcome.InvalidState => Results.Problem(
                 title: "Không thể kích hoạt chiến dịch.",
-                detail: $"Chiến dịch '{id}' đang ở trạng thái '{result.CurrentStatus}', chỉ cho phép kích hoạt từ trạng thái 'Draft'.",
+                detail: result.ConflictDetail
+                    ?? $"Chiến dịch '{id}' đang ở trạng thái '{result.CurrentStatus}', chỉ cho phép kích hoạt từ trạng thái 'Draft'.",
                 statusCode: StatusCodes.Status409Conflict),
             _ => Results.Accepted($"/campaigns/{id}", result.Response)
         };

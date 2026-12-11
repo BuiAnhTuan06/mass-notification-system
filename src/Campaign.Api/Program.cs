@@ -12,6 +12,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 
 builder.Services.AddDatabase(builder.Configuration);
 builder.Services.AddRabbitMqMessaging(builder.Configuration);
+builder.Services.AddScoped<CampaignStateCoordinator>();
 builder.Services.AddScoped<CampaignJobGenerator>();
 builder.Services.AddHealthChecks();
 
