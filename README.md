@@ -58,6 +58,7 @@ MassNotificationSystem.sln
 ├── src/
 │   ├── Shared.Contracts/        # Enum, hằng số RabbitMQ/HTTP và NotificationJobMessage
 │   ├── Campaign.Api/            # ASP.NET Core Minimal API (+ Dockerfile multi-stage)
+│   │   ├── Campaign.Api.http    # Tập lệnh kiểm thử HTTP các kịch bản API
 │   │   └── Dockerfile
 │   ├── Notification.Worker/     # Worker Service xử lý gửi thông báo nền
 │   └── Admin.Client/            # Console App quản trị chiến dịch
@@ -79,7 +80,7 @@ Yêu cầu cài đặt **Docker Desktop** (hoặc Docker Engine + Docker Compose
    docker compose ps
    ```
 3. Các cổng mặc định trên máy host:
-   - **Campaign.Api:** `http://localhost:5080` (`GET /health/live`, `POST /campaigns`, `GET /campaigns`, `GET /campaigns/{id}`)
+   - **Campaign.Api:** `http://localhost:5080` (`GET /health/live`, `POST /campaigns`, `GET /campaigns`, `GET /campaigns/{id}`, `POST /campaigns/{id}/start`)
    - **PostgreSQL:** `localhost:5432`
    - **RabbitMQ AMQP:** `localhost:5672`
    - **RabbitMQ Management UI:** `http://localhost:15672`

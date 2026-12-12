@@ -14,9 +14,14 @@ builder.Services.AddDatabase(builder.Configuration);
 builder.Services.AddRabbitMqMessaging(builder.Configuration);
 builder.Services.AddScoped<CampaignStateCoordinator>();
 builder.Services.AddScoped<CampaignJobGenerator>();
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
+app.UseStatusCodePages();
 
 await app.ApplyDatabaseMigrationsAsync();
 

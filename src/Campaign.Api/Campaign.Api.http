@@ -1,0 +1,127 @@
+@baseUrl = http://localhost:5080
+@campaignId = {{createEmail.response.body.$.id}}
+
+### 1. Kiểm tra thông tin dịch vụ
+GET {{baseUrl}}/
+Accept: application/json
+
+### 2. Kiểm tra trạng thái sống (Liveness)
+GET {{baseUrl}}/health/live
+Accept: application/json
+
+### 3. Tạo chiến dịch Email hợp lệ (có địa chỉ trùng khác hoa/thường để kiểm tra khử trùng)
+# @name createEmail
+POST {{baseUrl}}/campaigns
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Thông báo lịch thi học kỳ 1",
+  "channel": "Email",
+  "subject": "[ICTU] Lịch thi chính thức HK1",
+  "body": "Sinh viên đăng nhập cổng đào tạo kiểm tra phòng thi và giờ thi trước ngày 20/12.",
+  "recipients": [
+    {
+      "address": "SinhVien01@ictu.edu.vn",
+      "displayName": "Nguyễn Văn A"
+    },
+    {
+      "address": "sinhvien01@ictu.edu.vn",
+      "displayName": "Trùng lặp viết thường"
+    },
+    {
+      "address": "sinhvien02@ictu.edu.vn",
+      "displayName": "Trần Thị B"
+    },
+    {
+      "address": "sinhvien03@ictu.edu.vn",
+      "displayName": "Lê Văn C"
+    }
+  ]
+}
+
+### 4. Tạo chiến dịch SMS hợp lệ (không cần subject, chuẩn hóa khoảng trắng/dấu gạch nối SĐT)
+# @name createSms
+POST {{baseUrl}}/campaigns
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Cảnh báo bảo trì hệ thống",
+  "channel": "Sms",
+  "subject": null,
+  "body": "Hệ thống cổng thông tin bảo trì từ 23:00 đến 23:30 tối nay.",
+  "recipients": [
+    {
+      "address": "+84 912-345-678",
+      "displayName": "Quản trị viên 1"
+    },
+    {
+      "address": "+84987654321",
+      "displayName": "Quản trị viên 2"
+    }
+  ]
+}
+
+### 5. Kiểm tra lỗi validation: Kênh Email nhưng thiếu subject (kỳ vọng 400 Bad Request)
+POST {{baseUrl}}/campaigns
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Chiến dịch thiếu tiêu đề",
+  "channel": "Email",
+  "subject": "   ",
+  "body": "Nội dung thông báo",
+  "recipients": [
+    {
+      "address": "sv01@ictu.edu.vn"
+    }
+  ]
+}
+
+### 6. Kiểm tra lỗi binding/validation: Giá trị channel không hợp lệ (kỳ vọng 400 ProblemDetails)
+POST {{baseUrl}}/campaigns
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Chiến dịch sai kênh",
+  "channel": "Push",
+  "subject": "Tiêu đề",
+  "body": "Nội dung",
+  "recipients": [
+    {
+      "address": "dia-chi-khong-hop-le"
+    }
+  ]
+}
+
+### 7. Lấy danh sách chiến dịch có phân trang
+GET {{baseUrl}}/campaigns?page=1&pageSize=10
+Accept: application/json
+
+### 8. Lọc danh sách chiến dịch đang ở trạng thái Draft
+GET {{baseUrl}}/campaigns?status=Draft&page=1&pageSize=5
+Accept: application/json
+
+### 9. Xem chi tiết chiến dịch vừa tạo kèm thống kê Pending / Sent / Failed
+GET {{baseUrl}}/campaigns/{{campaignId}}
+Accept: application/json
+
+### 10. Kích hoạt chiến dịch & sinh job vào Transactional Outbox / RabbitMQ (kỳ vọng 202 Accepted)
+POST {{baseUrl}}/campaigns/{{campaignId}}/start
+X-Correlation-Id: corr-http-sample-001
+Accept: application/json
+
+### 11. Gọi start lặp lại lần 2 trên chiến dịch đang Running (kỳ vọng 409 Conflict)
+POST {{baseUrl}}/campaigns/{{campaignId}}/start
+Accept: application/json
+
+### 12. Kiểm tra lại trạng thái chiến dịch sau khi start (status = Running, pendingCount > 0)
+GET {{baseUrl}}/campaigns/{{campaignId}}
+Accept: application/json
+
+### 13. Tra cứu chiến dịch không tồn tại (kỳ vọng 404 Not Found)
+GET {{baseUrl}}/campaigns/00000000-0000-0000-0000-000000000000
+Accept: application/json
