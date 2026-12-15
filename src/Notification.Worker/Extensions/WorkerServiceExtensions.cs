@@ -16,6 +16,7 @@ public static class WorkerServiceExtensions
         services.Configure<WorkerRabbitMqOptions>(configuration.GetSection(WorkerRabbitMqOptions.SectionName));
         services.Configure<WorkerOptions>(configuration.GetSection(WorkerOptions.SectionName));
 
+        services.AddSingleton<AmqpDeliveryCoordinator>();
         services.AddScoped<INotificationJobProcessor, LoggingNotificationJobProcessor>();
         services.AddHostedService<NotificationConsumerWorker>();
 

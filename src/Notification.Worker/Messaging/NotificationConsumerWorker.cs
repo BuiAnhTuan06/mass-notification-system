@@ -1,25 +1,22 @@
-using System.Text.Json;
+using System.Collections.Concurrent;
+using System.Text;
 using Microsoft.Extensions.Options;
 using Notification.Worker.Configuration;
-using Notification.Worker.Processing;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using Shared.Contracts.Constants;
-using Shared.Contracts.Messages;
 
 namespace Notification.Worker.Messaging;
 
 /// <summary>
-/// BackgroundService kết nối RabbitMQ, khai báo topology và lắng nghe job gửi thông báo.
+/// BackgroundService kết nối RabbitMQ, thiết lập BasicQos prefetch và điều phối xử lý từng job với manual ack/nack.
 /// </summary>
 public sealed class NotificationConsumerWorker(
-    IServiceScopeFactory scopeFactory,
+    AmqpDeliveryCoordinator coordinator,
     IOptions<WorkerRabbitMqOptions> rabbitMqOptionsAccessor,
     IOptions<WorkerOptions> workerOptionsAccessor,
     ILogger<NotificationConsumerWorker> logger) : BackgroundService
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         WorkerRabbitMqOptions rabbitOptions = rabbitMqOptionsAccessor.Value;
@@ -37,6 +34,10 @@ public sealed class NotificationConsumerWorker(
         {
             IConnection? connection = null;
             IChannel? channel = null;
+            RabbitMqConsumerChannelAdapter? channelAdapter = null;
+            SemaphoreSlim? concurrencyGate = null;
+            ConcurrentDictionary<long, Task> activeJobs = new();
+            long jobSequence = 0;
 
             try
             {
@@ -57,30 +58,63 @@ public sealed class NotificationConsumerWorker(
 
                 await WorkerTopologyInitializer.DeclareAsync(channel, rabbitOptions, stoppingToken);
 
+                channelAdapter = new RabbitMqConsumerChannelAdapter(channel);
+                ushort prefetchCount = await coordinator.ConfigureChannelAsync(channelAdapter, stoppingToken);
+                concurrencyGate = new SemaphoreSlim(prefetchCount, prefetchCount);
+
                 AsyncEventingBasicConsumer consumer = new(channel);
                 consumer.ReceivedAsync += async (_, ea) =>
                 {
-                    NotificationJobMessage? job = JsonSerializer.Deserialize<NotificationJobMessage>(ea.Body.Span, JsonOptions);
-                    if (job is null)
+                    byte[] payloadCopy = ea.Body.ToArray();
+                    string? headerCorrelationId = ExtractCorrelationId(ea.BasicProperties?.Headers);
+                    ulong deliveryTag = ea.DeliveryTag;
+
+                    try
+                    {
+                        await concurrencyGate.WaitAsync(stoppingToken);
+                    }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                     {
                         return;
                     }
 
-                    await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
-                    INotificationJobProcessor processor = scope.ServiceProvider.GetRequiredService<INotificationJobProcessor>();
-                    await processor.ProcessAsync(job, workerId, stoppingToken);
+                    long seq = Interlocked.Increment(ref jobSequence);
+                    TaskCompletionSource startGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+                    Task jobTask = Task.Run(async () =>
+                    {
+                        await startGate.Task;
+                        try
+                        {
+                            await coordinator.HandleDeliveryAsync(
+                                channelAdapter,
+                                deliveryTag,
+                                payloadCopy,
+                                headerCorrelationId,
+                                stoppingToken);
+                        }
+                        finally
+                        {
+                            activeJobs.TryRemove(seq, out Task? _);
+                            concurrencyGate.Release();
+                        }
+                    }, CancellationToken.None);
+
+                    activeJobs[seq] = jobTask;
+                    startGate.SetResult();
                 };
 
                 await channel.BasicConsumeAsync(
                     queue: MessagingConstants.SendQueueName,
-                    autoAck: true,
+                    autoAck: false,
                     consumer: consumer,
                     cancellationToken: stoppingToken);
 
                 logger.LogInformation(
-                    "Worker {WorkerId} đang lắng nghe hàng đợi '{QueueName}'.",
+                    "Worker {WorkerId} đang lắng nghe '{QueueName}' (PrefetchCount={PrefetchCount}, AutoAck=false).",
                     workerId,
-                    MessagingConstants.SendQueueName);
+                    MessagingConstants.SendQueueName,
+                    prefetchCount);
 
                 while (!stoppingToken.IsCancellationRequested && channel.IsOpen)
                 {
@@ -103,6 +137,21 @@ public sealed class NotificationConsumerWorker(
             }
             finally
             {
+                if (!activeJobs.IsEmpty)
+                {
+                    try
+                    {
+                        await Task.WhenAll(activeJobs.Values);
+                    }
+                    catch
+                    {
+                        // Ngoại lệ từng job đã được ghi nhận và xử lý nack bên trong AmqpDeliveryCoordinator.
+                    }
+                }
+
+                concurrencyGate?.Dispose();
+                channelAdapter?.Dispose();
+
                 if (channel is not null)
                 {
                     try
@@ -142,5 +191,21 @@ public sealed class NotificationConsumerWorker(
         }
 
         logger.LogInformation("NotificationConsumerWorker {WorkerId} đã dừng.", workerId);
+    }
+
+    private static string? ExtractCorrelationId(IDictionary<string, object?>? headers)
+    {
+        if (headers is null || !headers.TryGetValue(MessagingConstants.AmqpCorrelationIdHeader, out object? raw) || raw is null)
+        {
+            return null;
+        }
+
+        return raw switch
+        {
+            byte[] bytes => Encoding.UTF8.GetString(bytes),
+            ReadOnlyMemory<byte> memory => Encoding.UTF8.GetString(memory.Span),
+            string text => text,
+            _ => raw.ToString()
+        };
     }
 }
