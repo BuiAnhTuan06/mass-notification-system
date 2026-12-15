@@ -9,25 +9,10 @@ namespace MassNotification.CampaignApi.Messaging;
 public static class RabbitMqTopology
 {
     public static Dictionary<string, object?> BuildSendQueueArguments()
-    {
-        return new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["x-dead-letter-exchange"] = MessagingConstants.ExchangeName,
-            ["x-dead-letter-routing-key"] = MessagingConstants.DeadLetterRoutingKey
-        };
-    }
+        => MessagingConstants.BuildSendQueueArguments();
 
     public static Dictionary<string, object?> BuildRetryQueueArguments(int retryDelayMs)
-    {
-        int effectiveDelayMs = retryDelayMs > 0 ? retryDelayMs : 5000;
-
-        return new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["x-dead-letter-exchange"] = MessagingConstants.ExchangeName,
-            ["x-dead-letter-routing-key"] = MessagingConstants.SendRoutingKey,
-            ["x-message-ttl"] = effectiveDelayMs
-        };
-    }
+        => MessagingConstants.BuildRetryQueueArguments(retryDelayMs);
 
     public static async Task DeclareAsync(
         IChannel channel,

@@ -1,7 +1,7 @@
 namespace Shared.Contracts.Constants;
 
 /// <summary>
-/// Các hằng số dùng chung cho RabbitMQ topology và HTTP/AMQP headers.
+/// Các hằng số và cấu hình tham số dùng chung cho RabbitMQ topology và HTTP/AMQP headers.
 /// </summary>
 public static class MessagingConstants
 {
@@ -21,4 +21,25 @@ public static class MessagingConstants
     public const string AmqpRetryAttemptHeader = "x-retry-attempt";
     public const string AmqpCampaignIdHeader = "x-campaign-id";
     public const string AmqpDeliveryIdHeader = "x-delivery-id";
+
+    public static Dictionary<string, object?> BuildSendQueueArguments()
+    {
+        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["x-dead-letter-exchange"] = ExchangeName,
+            ["x-dead-letter-routing-key"] = DeadLetterRoutingKey
+        };
+    }
+
+    public static Dictionary<string, object?> BuildRetryQueueArguments(int retryDelayMs)
+    {
+        int effectiveDelayMs = retryDelayMs > 0 ? retryDelayMs : 5000;
+
+        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["x-dead-letter-exchange"] = ExchangeName,
+            ["x-dead-letter-routing-key"] = SendRoutingKey,
+            ["x-message-ttl"] = effectiveDelayMs
+        };
+    }
 }

@@ -1,7 +1,8 @@
-using Notification.Worker;
+using Notification.Worker.Extensions;
 
 var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddHostedService<Worker>();
 
-var host = builder.Build();
-host.Run();
+builder.Services.AddNotificationWorkerServices(builder.Configuration);
+
+IHost host = builder.Build();
+await host.RunAsync();
