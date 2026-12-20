@@ -42,6 +42,12 @@ public static class CampaignEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        group.MapGet("/{id:guid}/deliveries", GetCampaignDeliveriesAsync)
+            .WithName("GetCampaignDeliveries")
+            .Produces<PagedResponse<CampaignDeliveryItemResponse>>(StatusCodes.Status200OK)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         return app;
     }
 
@@ -317,5 +323,102 @@ public static class CampaignEndpoints
                 statusCode: StatusCodes.Status409Conflict),
             _ => Results.Accepted($"/campaigns/{id}", result.Response)
         };
+    }
+
+    private static async Task<IResult> GetCampaignDeliveriesAsync(
+        Guid id,
+        NotificationDbContext dbContext,
+        string? status = null,
+        int page = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        Dictionary<string, string[]> errors = new(StringComparer.Ordinal);
+
+        if (page < 1)
+        {
+            errors["page"] = ["Số trang (page) phải lớn hơn hoặc bằng 1."];
+        }
+
+        if (pageSize < 1 || pageSize > MaxPageSize)
+        {
+            errors["pageSize"] = [$"Kích thước trang (pageSize) phải nằm trong khoảng từ 1 đến {MaxPageSize}."];
+        }
+
+        DeliveryStatus? parsedStatus = null;
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            string trimmedStatus = status.Trim();
+            if (int.TryParse(trimmedStatus, out _)
+                || !Enum.TryParse<DeliveryStatus>(trimmedStatus, ignoreCase: true, out DeliveryStatus parsed)
+                || !Enum.IsDefined(parsed))
+            {
+                errors["status"] = ["Trạng thái lọc không hợp lệ (chỉ hỗ trợ Pending, Sent hoặc Failed)."];
+            }
+            else
+            {
+                parsedStatus = parsed;
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return Results.ValidationProblem(errors);
+        }
+
+        bool campaignExists = await dbContext.Campaigns
+            .AsNoTracking()
+            .AnyAsync(c => c.Id == id, cancellationToken);
+
+        if (!campaignExists)
+        {
+            return Results.Problem(
+                title: "Không tìm thấy chiến dịch.",
+                detail: $"Chiến dịch với mã '{id}' không tồn tại.",
+                statusCode: StatusCodes.Status404NotFound);
+        }
+
+        IQueryable<Delivery> query = dbContext.Deliveries
+            .AsNoTracking()
+            .Where(d => d.CampaignId == id);
+
+        if (parsedStatus.HasValue)
+        {
+            query = query.Where(d => d.Status == parsedStatus.Value);
+        }
+
+        int totalCount = await query.CountAsync(cancellationToken);
+
+        List<CampaignDeliveryItemResponse> items = await query
+            .OrderByDescending(d => d.UpdatedAtUtc)
+            .ThenByDescending(d => d.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .Select(d => new CampaignDeliveryItemResponse(
+                d.Id,
+                d.RecipientId,
+                d.Recipient.Address,
+                d.Recipient.DisplayName,
+                d.Status,
+                d.AttemptCount,
+                d.ManualRetryCount,
+                d.LastError,
+                d.LastAttemptAtUtc,
+                d.SentAtUtc,
+                d.ProcessedByWorker,
+                d.CreatedAtUtc,
+                d.UpdatedAtUtc))
+            .ToListAsync(cancellationToken);
+
+        int totalPages = totalCount == 0
+            ? 0
+            : (int)Math.Ceiling((double)totalCount / pageSize);
+
+        return Results.Ok(new PagedResponse<CampaignDeliveryItemResponse>(
+            items,
+            totalCount,
+            page,
+            pageSize,
+            totalPages));
     }
 }

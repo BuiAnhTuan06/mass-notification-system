@@ -122,6 +122,14 @@ Accept: application/json
 GET {{baseUrl}}/campaigns/{{campaignId}}
 Accept: application/json
 
-### 13. Tra cứu chiến dịch không tồn tại (kỳ vọng 404 Not Found)
+### 13. Tra cứu chi tiết kết quả gửi của chiến dịch (có phân trang)
+GET {{baseUrl}}/campaigns/{{campaignId}}/deliveries?page=1&pageSize=20
+Accept: application/json
+
+### 14. Lọc danh sách các thông báo bị lỗi (status = Failed)
+GET {{baseUrl}}/campaigns/{{campaignId}}/deliveries?status=Failed&page=1&pageSize=20
+Accept: application/json
+
+### 15. Tra cứu chiến dịch không tồn tại (kỳ vọng 404 Not Found)
 GET {{baseUrl}}/campaigns/00000000-0000-0000-0000-000000000000
 Accept: application/json

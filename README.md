@@ -60,7 +60,8 @@ MassNotificationSystem.sln
 │   ├── Campaign.Api/            # ASP.NET Core Minimal API (+ Dockerfile multi-stage)
 │   │   ├── Campaign.Api.http    # Tập lệnh kiểm thử HTTP các kịch bản API
 │   │   └── Dockerfile
-│   ├── Notification.Worker/     # Worker Service xử lý gửi thông báo nền
+│   ├── Notification.Worker/     # Worker Service xử lý gửi thông báo nền (+ Dockerfile)
+│   │   └── Dockerfile
 │   └── Admin.Client/            # Console App quản trị chiến dịch
 └── tests/
     └── MassNotification.UnitTests/  # Unit test xUnit
@@ -74,13 +75,13 @@ Yêu cầu cài đặt **Docker Desktop** (hoặc Docker Engine + Docker Compose
    ```powershell
    Copy-Item .env.example .env
    ```
-2. Build image và khởi chạy `postgres`, `rabbitmq` cùng `campaign-api` trên mạng nội bộ `notification-net`:
+2. Build image và khởi chạy `postgres`, `rabbitmq`, `campaign-api` cùng `notification-worker` (mặc định 2 replica hoặc tùy chỉnh `--scale`) trên mạng nội bộ `notification-net`:
    ```powershell
-   docker compose up -d --build
+   docker compose up -d --build --scale notification-worker=3
    docker compose ps
    ```
 3. Các cổng mặc định trên máy host:
-   - **Campaign.Api:** `http://localhost:5080` (`GET /health/live`, `POST /campaigns`, `GET /campaigns`, `GET /campaigns/{id}`, `POST /campaigns/{id}/start`)
+   - **Campaign.Api:** `http://localhost:5080` (`GET /health/live`, `POST /campaigns`, `GET /campaigns`, `GET /campaigns/{id}`, `POST /campaigns/{id}/start`, `GET /campaigns/{id}/deliveries`)
    - **PostgreSQL:** `localhost:5432`
    - **RabbitMQ AMQP:** `localhost:5672`
    - **RabbitMQ Management UI:** `http://localhost:15672`
