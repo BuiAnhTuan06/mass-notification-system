@@ -1,6 +1,7 @@
 using Notification.Worker.Configuration;
 using Notification.Worker.Messaging;
 using Notification.Worker.Processing;
+using Notification.Worker.Sending;
 
 namespace Notification.Worker.Extensions;
 
@@ -15,6 +16,11 @@ public static class WorkerServiceExtensions
     {
         services.Configure<WorkerRabbitMqOptions>(configuration.GetSection(WorkerRabbitMqOptions.SectionName));
         services.Configure<WorkerOptions>(configuration.GetSection(WorkerOptions.SectionName));
+
+        services.AddSingleton<ISimulationRandom, SystemSimulationRandom>();
+        services.AddSingleton<INotificationSender, SimulatedEmailSender>();
+        services.AddSingleton<INotificationSender, SimulatedSmsSender>();
+        services.AddSingleton<INotificationSenderResolver, NotificationSenderResolver>();
 
         services.AddSingleton<AmqpDeliveryCoordinator>();
         services.AddScoped<INotificationJobProcessor, LoggingNotificationJobProcessor>();
