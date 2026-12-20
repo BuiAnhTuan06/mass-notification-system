@@ -77,6 +77,38 @@ services:
       retries: 5
       start_period: 15s
 
+  notification-worker:
+    build:
+      context: .
+      dockerfile: src/Notification.Worker/Dockerfile
+    image: mass-notification/notification-worker:latest
+    restart: unless-stopped
+    deploy:
+      replicas: ${WORKER_REPLICAS:-2}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      campaign-api:
+        condition: service_healthy
+    environment:
+      DOTNET_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=${POSTGRES_DB:-mass_notification_db};Username=${POSTGRES_USER:-notification_user};Password=${POSTGRES_PASSWORD:-notification_pass_dev}
+      RabbitMq__HostName: rabbitmq
+      RabbitMq__Port: "5672"
+      RabbitMq__VirtualHost: ${RABBITMQ_DEFAULT_VHOST:-/}
+      RabbitMq__UserName: ${RABBITMQ_DEFAULT_USER:-notification_rmq}
+      RabbitMq__Password: ${RABBITMQ_DEFAULT_PASS:-notification_rmq_dev}
+      RabbitMq__RetryDelayMs: "${RABBITMQ_RETRY_DELAY_MS:-5000}"
+      Worker__PrefetchCount: "${WORKER_PREFETCH_COUNT:-10}"
+      Worker__SimulatedFailureRate: "${WORKER_SIMULATED_FAILURE_RATE:-0.15}"
+      Worker__MinSimulatedDelayMs: "${WORKER_MIN_SIMULATED_DELAY_MS:-50}"
+      Worker__MaxSimulatedDelayMs: "${WORKER_MAX_SIMULATED_DELAY_MS:-250}"
+      Worker__MaxAutoRetries: "${WORKER_MAX_AUTO_RETRIES:-3}"
+    networks:
+      - notification-net
+
 networks:
   notification-net:
     name: notification-net
