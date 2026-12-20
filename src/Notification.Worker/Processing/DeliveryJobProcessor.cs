@@ -1,0 +1,92 @@
+using Microsoft.EntityFrameworkCore;
+using Notification.Worker.Data;
+using Notification.Worker.Sending;
+using Shared.Contracts.Enums;
+using Shared.Contracts.Messages;
+
+namespace Notification.Worker.Processing;
+
+/// <summary>
+/// Thực thi gửi thông báo qua INotificationSender và ghi nhận kết quả Sent/Failed vào PostgreSQL.
+/// </summary>
+public sealed class DeliveryJobProcessor(
+    WorkerDbContext dbContext,
+    INotificationSenderResolver senderResolver,
+    ILogger<DeliveryJobProcessor> logger) : INotificationJobProcessor
+{
+    private const int MaxErrorLength = 1000;
+    private const int MaxWorkerIdLength = 100;
+
+    public async Task<JobConsumeDisposition> ProcessAsync(
+        NotificationJobMessage job,
+        string workerId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+
+        DeliveryRecord? delivery = await dbContext.Deliveries
+            .FirstOrDefaultAsync(d => d.Id == job.DeliveryId, cancellationToken);
+
+        if (delivery is null)
+        {
+            logger.LogWarning(
+                "Không tìm thấy bản ghi Delivery {DeliveryId} (CampaignId={CampaignId}) trong CSDL; ack để bỏ qua.",
+                job.DeliveryId,
+                job.CampaignId);
+            return JobConsumeDisposition.Ack;
+        }
+
+        if (delivery.Status == DeliveryStatus.Sent)
+        {
+            logger.LogInformation(
+                "Delivery {DeliveryId} đã ở trạng thái Sent trước đó; bỏ qua gửi lặp (idempotent).",
+                job.DeliveryId);
+            return JobConsumeDisposition.Ack;
+        }
+
+        INotificationSender sender = senderResolver.Resolve(job.Channel);
+        NotificationSendResult sendResult = await sender.SendAsync(job, cancellationToken);
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        delivery.AttemptCount += 1;
+        delivery.LastAttemptAtUtc = now;
+        delivery.ProcessedByWorker = workerId.Length > MaxWorkerIdLength ? workerId[..MaxWorkerIdLength] : workerId;
+        delivery.UpdatedAtUtc = now;
+
+        if (sendResult.IsSuccess)
+        {
+            delivery.Status = DeliveryStatus.Sent;
+            delivery.SentAtUtc = now;
+            delivery.LastError = null;
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            logger.LogInformation(
+                "Đã ghi nhận Delivery {DeliveryId} -> Sent bởi {WorkerId} (Attempt={AttemptCount}).",
+                delivery.Id,
+                delivery.ProcessedByWorker,
+                delivery.AttemptCount);
+
+            return JobConsumeDisposition.Ack;
+        }
+
+        string errorText = string.IsNullOrWhiteSpace(sendResult.ErrorMessage)
+            ? "Gửi thông báo thất bại."
+            : sendResult.ErrorMessage.Trim();
+
+        delivery.Status = DeliveryStatus.Failed;
+        delivery.SentAtUtc = null;
+        delivery.LastError = errorText.Length > MaxErrorLength ? errorText[..MaxErrorLength] : errorText;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        logger.LogWarning(
+            "Đã ghi nhận Delivery {DeliveryId} -> Failed bởi {WorkerId} (Attempt={AttemptCount}): {Error}.",
+            delivery.Id,
+            delivery.ProcessedByWorker,
+            delivery.AttemptCount,
+            delivery.LastError);
+
+        return JobConsumeDisposition.DeadLetter;
+    }
+}
