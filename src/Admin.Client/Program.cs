@@ -28,6 +28,7 @@ builder.Services.AddHttpClient<ICampaignAdminApiClient, CampaignAdminApiClient>(
 
 builder.Services.AddSingleton<IConsoleIo, SystemConsoleIo>();
 builder.Services.AddScoped<CreateCampaignWorkflow>();
+builder.Services.AddScoped<CampaignMonitorWorkflow>();
 builder.Services.AddSingleton<AdminConsoleApp>();
 
 using IHost host = builder.Build();

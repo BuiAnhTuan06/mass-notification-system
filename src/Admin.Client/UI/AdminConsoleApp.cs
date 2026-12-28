@@ -11,6 +11,7 @@ namespace Admin.Client.UI;
 public sealed class AdminConsoleApp(
     ICampaignAdminApiClient apiClient,
     CreateCampaignWorkflow createCampaignWorkflow,
+    CampaignMonitorWorkflow monitorWorkflow,
     IConsoleIo console,
     IOptions<ApiClientOptions> optionsAccessor)
 {
@@ -46,9 +47,17 @@ public sealed class AdminConsoleApp(
                     await createCampaignWorkflow.ExecuteAsync(cancellationToken);
                     break;
                 case "2":
+                    await monitorWorkflow.ListCampaignsAsync(cancellationToken);
+                    break;
                 case "3":
+                    await monitorWorkflow.ShowDetailsAndStartAsync(cancellationToken);
+                    break;
                 case "4":
+                    await monitorWorkflow.PollProgressAsync(cancellationToken);
+                    break;
                 case "5":
+                    await monitorWorkflow.ViewDeliveriesAsync(cancellationToken);
+                    break;
                 case "6":
                     console.WriteLine($"[INFO] Chức năng '{choice}' sẽ được kích hoạt ở các bước tiếp theo.");
                     break;

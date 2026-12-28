@@ -145,7 +145,8 @@ public class AdminClientApiTests
         CampaignAdminApiClient apiClient = new(httpClient, options);
         FakeConsoleIo console = new("0");
         CreateCampaignWorkflow createWorkflow = new(apiClient, console);
-        AdminConsoleApp app = new(apiClient, createWorkflow, console, options);
+        CampaignMonitorWorkflow monitorWorkflow = new(apiClient, console, options);
+        AdminConsoleApp app = new(apiClient, createWorkflow, monitorWorkflow, console, options);
 
         await app.RunAsync();
 
