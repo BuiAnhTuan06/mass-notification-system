@@ -62,7 +62,9 @@ MassNotificationSystem.sln
 │   │   └── Dockerfile
 │   ├── Notification.Worker/     # Worker Service xử lý gửi thông báo nền (+ Dockerfile)
 │   │   └── Dockerfile
-│   └── Admin.Client/            # Console App quản trị chiến dịch
+│   └── Admin.Client/            # Console App quản trị chiến dịch (+ Dockerfile)
+│       ├── samples/             # Danh sách người nhận CSV mẫu
+│       └── Dockerfile
 └── tests/
     └── MassNotification.UnitTests/  # Unit test xUnit
 ```
@@ -80,8 +82,12 @@ Yêu cầu cài đặt **Docker Desktop** (hoặc Docker Engine + Docker Compose
    docker compose up -d --build --scale notification-worker=3
    docker compose ps
    ```
-3. Các cổng mặc định trên máy host:
-   - **Campaign.Api:** `http://localhost:5080` (`GET /health/live`, `POST /campaigns`, `GET /campaigns`, `GET /campaigns/{id}`, `POST /campaigns/{id}/start`, `GET /campaigns/{id}/deliveries`)
+3. Mở **Admin Console Client** tương tác qua profile `tools` kết nối trực tiếp tới `http://campaign-api:8080`:
+   ```powershell
+   docker compose --profile tools run --rm admin-client
+   ```
+4. Các cổng mặc định trên máy host:
+   - **Campaign.Api:** `http://localhost:5080` (`GET /health/live`, `POST /campaigns`, `GET /campaigns`, `GET /campaigns/{id}`, `POST /campaigns/{id}/start`, `GET /campaigns/{id}/deliveries`, `POST /campaigns/{id}/retry-failed`)
    - **PostgreSQL:** `localhost:5432`
    - **RabbitMQ AMQP:** `localhost:5672`
    - **RabbitMQ Management UI:** `http://localhost:15672`

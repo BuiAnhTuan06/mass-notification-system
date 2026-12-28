@@ -110,6 +110,25 @@ services:
     networks:
       - notification-net
 
+  admin-client:
+    build:
+      context: .
+      dockerfile: src/Admin.Client/Dockerfile
+    image: mass-notification/admin-client:latest
+    profiles:
+      - tools
+    stdin_open: true
+    tty: true
+    depends_on:
+      campaign-api:
+        condition: service_healthy
+    environment:
+      DOTNET_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ApiClient__BaseUrl: http://campaign-api:8080
+      ApiClient__ApiKey: ${AUTH_API_KEY:-dev-admin-api-key-change-me}
+    networks:
+      - notification-net
+
 networks:
   notification-net:
     name: notification-net

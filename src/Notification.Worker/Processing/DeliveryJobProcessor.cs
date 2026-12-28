@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Notification.Worker.Data;
 using Notification.Worker.Sending;
@@ -16,6 +17,7 @@ public sealed class DeliveryJobProcessor(
 {
     private const int MaxErrorLength = 1000;
     private const int MaxWorkerIdLength = 100;
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> InMemoryCompletionLocks = new();
 
     public async Task<JobConsumeDisposition> ProcessAsync(
         NotificationJobMessage job,
@@ -60,6 +62,7 @@ public sealed class DeliveryJobProcessor(
             delivery.LastError = null;
 
             await dbContext.SaveChangesAsync(cancellationToken);
+            await TryCompleteCampaignIfFinishedAsync(delivery.CampaignId, now, cancellationToken);
 
             logger.LogInformation(
                 "Đã ghi nhận Delivery {DeliveryId} -> Sent bởi {WorkerId} (Attempt={AttemptCount}).",
@@ -79,6 +82,7 @@ public sealed class DeliveryJobProcessor(
         delivery.LastError = errorText.Length > MaxErrorLength ? errorText[..MaxErrorLength] : errorText;
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        await TryCompleteCampaignIfFinishedAsync(delivery.CampaignId, now, cancellationToken);
 
         logger.LogWarning(
             "Đã ghi nhận Delivery {DeliveryId} -> Failed bởi {WorkerId} (Attempt={AttemptCount}): {Error}.",
@@ -88,5 +92,69 @@ public sealed class DeliveryJobProcessor(
             delivery.LastError);
 
         return JobConsumeDisposition.DeadLetter;
+    }
+
+    private async Task TryCompleteCampaignIfFinishedAsync(
+        Guid campaignId,
+        DateTimeOffset completedAtUtc,
+        CancellationToken cancellationToken)
+    {
+        bool completed;
+
+        if (dbContext.Database.IsRelational())
+        {
+            int affected = await dbContext.Campaigns
+                .Where(c => c.Id == campaignId
+                    && c.Status == CampaignStatus.Running
+                    && !dbContext.Deliveries.Any(d => d.CampaignId == campaignId && d.Status == DeliveryStatus.Pending))
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(c => c.Status, CampaignStatus.Completed)
+                    .SetProperty(c => c.CompletedAtUtc, completedAtUtc)
+                    .SetProperty(c => c.UpdatedAtUtc, completedAtUtc),
+                    cancellationToken);
+
+            completed = affected == 1;
+        }
+        else
+        {
+            SemaphoreSlim gate = InMemoryCompletionLocks.GetOrAdd(campaignId, static _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(cancellationToken);
+            try
+            {
+                CampaignRecord? campaign = await dbContext.Campaigns
+                    .FirstOrDefaultAsync(c => c.Id == campaignId, cancellationToken);
+
+                if (campaign is null || campaign.Status != CampaignStatus.Running)
+                {
+                    return;
+                }
+
+                bool hasPending = await dbContext.Deliveries
+                    .AnyAsync(d => d.CampaignId == campaignId && d.Status == DeliveryStatus.Pending, cancellationToken);
+
+                if (hasPending)
+                {
+                    return;
+                }
+
+                campaign.Status = CampaignStatus.Completed;
+                campaign.CompletedAtUtc = completedAtUtc;
+                campaign.UpdatedAtUtc = completedAtUtc;
+                await dbContext.SaveChangesAsync(cancellationToken);
+                completed = true;
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        if (completed)
+        {
+            logger.LogInformation(
+                "Chiến dịch {CampaignId} đã xử lý xong toàn bộ delivery và tự động chuyển sang trạng thái Completed lúc {CompletedAtUtc}.",
+                campaignId,
+                completedAtUtc);
+        }
     }
 }

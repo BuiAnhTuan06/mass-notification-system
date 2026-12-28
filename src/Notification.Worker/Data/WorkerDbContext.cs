@@ -3,14 +3,28 @@ using Microsoft.EntityFrameworkCore;
 namespace Notification.Worker.Data;
 
 /// <summary>
-/// DbContext độc lập của Notification.Worker chỉ thao tác trên bảng deliveries.
+/// DbContext độc lập của Notification.Worker thao tác trên bảng deliveries và trạng thái campaigns.
 /// </summary>
 public sealed class WorkerDbContext(DbContextOptions<WorkerDbContext> options) : DbContext(options)
 {
     public DbSet<DeliveryRecord> Deliveries => Set<DeliveryRecord>();
 
+    public DbSet<CampaignRecord> Campaigns => Set<CampaignRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<CampaignRecord>(builder =>
+        {
+            builder.ToTable("campaigns");
+            builder.HasKey(c => c.Id);
+
+            builder.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
+            builder.Property(c => c.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20).IsRequired();
+            builder.Property(c => c.StartedAtUtc).HasColumnName("started_at_utc");
+            builder.Property(c => c.CompletedAtUtc).HasColumnName("completed_at_utc");
+            builder.Property(c => c.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+        });
+
         modelBuilder.Entity<DeliveryRecord>(builder =>
         {
             builder.ToTable("deliveries");

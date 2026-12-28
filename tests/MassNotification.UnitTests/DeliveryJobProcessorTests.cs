@@ -177,4 +177,71 @@ public class DeliveryJobProcessorTests
         Assert.Equal("worker-node-1", saved.ProcessedByWorker);
         Assert.Equal(originalSentAt, saved.SentAtUtc);
     }
+
+    [Fact]
+    public async Task ProcessAsync_WhenLastPendingDeliveryCompletes_TransitionsCampaignFromRunningToCompleted()
+    {
+        await using WorkerDbContext db = CreateInMemoryDb();
+        Guid campaignId = Guid.CreateVersion7();
+        Guid firstDeliveryId = Guid.CreateVersion7();
+        Guid secondDeliveryId = Guid.CreateVersion7();
+
+        db.Campaigns.Add(new CampaignRecord
+        {
+            Id = campaignId,
+            Status = CampaignStatus.Running,
+            StartedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-2),
+            UpdatedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-2)
+        });
+
+        db.Deliveries.AddRange(
+            new DeliveryRecord
+            {
+                Id = firstDeliveryId,
+                CampaignId = campaignId,
+                RecipientId = Guid.CreateVersion7(),
+                Status = DeliveryStatus.Pending,
+                AttemptCount = 0,
+                ManualRetryCount = 0,
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                UpdatedAtUtc = DateTimeOffset.UtcNow
+            },
+            new DeliveryRecord
+            {
+                Id = secondDeliveryId,
+                CampaignId = campaignId,
+                RecipientId = Guid.CreateVersion7(),
+                Status = DeliveryStatus.Pending,
+                AttemptCount = 0,
+                ManualRetryCount = 0,
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                UpdatedAtUtc = DateTimeOffset.UtcNow
+            });
+
+        await db.SaveChangesAsync();
+
+        StubSender emailSender = new(NotificationChannel.Email, NotificationSendResult.Success());
+        DeliveryJobProcessor processor = new(
+            db,
+            new NotificationSenderResolver([emailSender]),
+            NullLogger<DeliveryJobProcessor>.Instance);
+
+        await processor.ProcessAsync(CreateJob(firstDeliveryId, campaignId), "worker-node-1");
+
+        CampaignRecord midCampaign = await db.Campaigns.AsNoTracking().SingleAsync(c => c.Id == campaignId);
+        Assert.Equal(CampaignStatus.Running, midCampaign.Status);
+        Assert.Null(midCampaign.CompletedAtUtc);
+
+        StubSender failingSender = new(NotificationChannel.Email, NotificationSendResult.Failure("Recipient mailbox full"));
+        DeliveryJobProcessor failingProcessor = new(
+            db,
+            new NotificationSenderResolver([failingSender]),
+            NullLogger<DeliveryJobProcessor>.Instance);
+
+        await failingProcessor.ProcessAsync(CreateJob(secondDeliveryId, campaignId), "worker-node-2");
+
+        CampaignRecord finalCampaign = await db.Campaigns.AsNoTracking().SingleAsync(c => c.Id == campaignId);
+        Assert.Equal(CampaignStatus.Completed, finalCampaign.Status);
+        Assert.NotNull(finalCampaign.CompletedAtUtc);
+    }
 }
