@@ -22,7 +22,9 @@ public sealed class NotificationConsumerWorker(
         WorkerRabbitMqOptions rabbitOptions = rabbitMqOptionsAccessor.Value;
         WorkerOptions workerOptions = workerOptionsAccessor.Value;
         string workerId = workerOptions.ResolveWorkerId();
-        int reconnectDelayMs = rabbitOptions.ReconnectDelayMs > 0 ? rabbitOptions.ReconnectDelayMs : 3000;
+        int baseReconnectDelayMs = rabbitOptions.ReconnectDelayMs > 0 ? rabbitOptions.ReconnectDelayMs : 3000;
+        const int maxReconnectDelayMs = 30_000;
+        int consecutiveFailures = 0;
 
         logger.LogInformation(
             "NotificationConsumerWorker {WorkerId} đã khởi động (RabbitMQ: {HostName}:{Port}).",
@@ -49,6 +51,8 @@ public sealed class NotificationConsumerWorker(
                     UserName = rabbitOptions.UserName,
                     Password = rabbitOptions.Password,
                     AutomaticRecoveryEnabled = true,
+                    TopologyRecoveryEnabled = true,
+                    RequestedHeartbeat = TimeSpan.FromSeconds(30),
                     NetworkRecoveryInterval = TimeSpan.FromSeconds(5),
                     ClientProvidedName = $"notification-worker-{workerId}"
                 };
@@ -116,9 +120,19 @@ public sealed class NotificationConsumerWorker(
                     MessagingConstants.SendQueueName,
                     prefetchCount);
 
+                consecutiveFailures = 0;
+                WorkerHeartbeatProbe.Touch(workerOptions.HeartbeatFilePath, logger: logger);
+                DateTimeOffset lastHeartbeatAt = DateTimeOffset.UtcNow;
+
                 while (!stoppingToken.IsCancellationRequested && channel.IsOpen)
                 {
                     await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+
+                    if ((DateTimeOffset.UtcNow - lastHeartbeatAt).TotalSeconds >= 5)
+                    {
+                        WorkerHeartbeatProbe.Touch(workerOptions.HeartbeatFilePath, logger: logger);
+                        lastHeartbeatAt = DateTimeOffset.UtcNow;
+                    }
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -127,16 +141,39 @@ public sealed class NotificationConsumerWorker(
             }
             catch (Exception ex)
             {
+                int backoffExponent = Math.Min(consecutiveFailures, 4);
+                int currentDelayMs = Math.Min(baseReconnectDelayMs * (1 << backoffExponent), maxReconnectDelayMs);
+                consecutiveFailures++;
+
                 logger.LogWarning(
                     ex,
-                    "Worker {WorkerId} mất kết nối hoặc chưa kết nối được tới RabbitMQ ({HostName}:{Port}). Thử lại sau {DelayMs}ms.",
+                    "Worker {WorkerId} mất kết nối hoặc chưa kết nối được tới RabbitMQ ({HostName}:{Port}). Thử lại sau {DelayMs}ms (lần {Attempt}).",
                     workerId,
                     rabbitOptions.HostName,
                     rabbitOptions.Port,
-                    reconnectDelayMs);
+                    currentDelayMs,
+                    consecutiveFailures);
+
+                WorkerHeartbeatProbe.Clear(workerOptions.HeartbeatFilePath, logger);
+
+                if (!stoppingToken.IsCancellationRequested)
+                {
+                    try
+                    {
+                        await Task.Delay(TimeSpan.FromMilliseconds(currentDelayMs), stoppingToken);
+                    }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+                }
+
+                continue;
             }
             finally
             {
+                WorkerHeartbeatProbe.Clear(workerOptions.HeartbeatFilePath, logger);
+
                 if (!activeJobs.IsEmpty)
                 {
                     try
@@ -181,7 +218,7 @@ public sealed class NotificationConsumerWorker(
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromMilliseconds(reconnectDelayMs), stoppingToken);
+                    await Task.Delay(TimeSpan.FromMilliseconds(baseReconnectDelayMs), stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

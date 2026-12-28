@@ -23,7 +23,12 @@ public static class WorkerServiceExtensions
         if (!string.IsNullOrWhiteSpace(postgresConnectionString))
         {
             services.AddDbContext<WorkerDbContext>(options =>
-                options.UseNpgsql(postgresConnectionString));
+                options.UseNpgsql(
+                    postgresConnectionString,
+                    npgsql => npgsql.EnableRetryOnFailure(
+                        maxRetryCount: 5,
+                        maxRetryDelay: TimeSpan.FromSeconds(10),
+                        errorCodesToAdd: null)));
         }
 
         services.AddSingleton<ISimulationRandom, SystemSimulationRandom>();

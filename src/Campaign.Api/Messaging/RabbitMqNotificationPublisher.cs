@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Options;
+using Polly;
+using Polly.Retry;
 using RabbitMQ.Client;
 using Shared.Contracts.Constants;
 using Shared.Contracts.Messages;
@@ -17,10 +19,43 @@ public sealed class RabbitMqNotificationPublisher(
 
     private readonly RabbitMqOptions _options = optionsAccessor.Value;
     private readonly SemaphoreSlim _publishLock = new(1, 1);
+    private readonly ResiliencePipeline _brokerRetryPipeline = CreateBrokerRetryPipeline(logger);
 
     private IConnection? _connection;
     private IChannel? _channel;
     private bool _disposed;
+
+    public static ResiliencePipeline CreateBrokerRetryPipeline(
+        ILogger? logger = null,
+        TimeSpan? baseDelay = null,
+        int maxRetryAttempts = 3)
+    {
+        TimeSpan delay = baseDelay ?? TimeSpan.FromMilliseconds(300);
+        int retries = maxRetryAttempts > 0 ? maxRetryAttempts : 1;
+
+        return new ResiliencePipelineBuilder()
+            .AddRetry(new RetryStrategyOptions
+            {
+                MaxRetryAttempts = retries,
+                Delay = delay,
+                BackoffType = DelayBackoffType.Exponential,
+                UseJitter = true,
+                ShouldHandle = new PredicateBuilder()
+                    .Handle<Exception>(static ex => ex is not OperationCanceledException and not ObjectDisposedException),
+                OnRetry = args =>
+                {
+                    logger?.LogWarning(
+                        args.Outcome.Exception,
+                        "Gián đoạn kết nối RabbitMQ khi phát message; thử lại lần {Attempt}/{MaxRetries} sau {DelayMs}ms.",
+                        args.AttemptNumber + 1,
+                        retries,
+                        (int)args.RetryDelay.TotalMilliseconds);
+
+                    return ValueTask.CompletedTask;
+                }
+            })
+            .Build();
+    }
 
     public Task PublishAsync(
         NotificationJobMessage message,
@@ -60,22 +95,33 @@ public sealed class RabbitMqNotificationPublisher(
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
-            IChannel channel = await EnsureChannelAsync(cancellationToken);
-            BasicProperties properties = CreateBasicProperties(
-                messageId,
-                campaignId,
-                deliveryId,
-                retryAttempt,
-                correlationId,
-                enqueuedAtUtc);
+            await _brokerRetryPipeline.ExecuteAsync(async ct =>
+            {
+                try
+                {
+                    IChannel channel = await EnsureChannelAsync(ct);
+                    BasicProperties properties = CreateBasicProperties(
+                        messageId,
+                        campaignId,
+                        deliveryId,
+                        retryAttempt,
+                        correlationId,
+                        enqueuedAtUtc);
 
-            await channel.BasicPublishAsync(
-                exchange: MessagingConstants.ExchangeName,
-                routingKey: routingKey,
-                mandatory: true,
-                basicProperties: properties,
-                body: utf8JsonPayload,
-                cancellationToken: cancellationToken);
+                    await channel.BasicPublishAsync(
+                        exchange: MessagingConstants.ExchangeName,
+                        routingKey: routingKey,
+                        mandatory: true,
+                        basicProperties: properties,
+                        body: utf8JsonPayload,
+                        cancellationToken: ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    await ResetConnectionAsync();
+                    throw;
+                }
+            }, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -138,6 +184,8 @@ public sealed class RabbitMqNotificationPublisher(
             UserName = _options.UserName,
             Password = _options.Password,
             AutomaticRecoveryEnabled = true,
+            TopologyRecoveryEnabled = true,
+            RequestedHeartbeat = TimeSpan.FromSeconds(30),
             NetworkRecoveryInterval = TimeSpan.FromSeconds(5),
             ClientProvidedName = "campaign-api-publisher"
         };

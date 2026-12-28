@@ -15,6 +15,8 @@ HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
 builder.Services.Configure<ApiClientOptions>(
     builder.Configuration.GetSection(ApiClientOptions.SectionName));
 
+builder.Services.AddTransient<ResilientApiHttpHandler>();
+
 builder.Services.AddHttpClient<ICampaignAdminApiClient, CampaignAdminApiClient>((sp, client) =>
 {
     ApiClientOptions options = sp.GetRequiredService<IOptions<ApiClientOptions>>().Value;
@@ -24,7 +26,8 @@ builder.Services.AddHttpClient<ICampaignAdminApiClient, CampaignAdminApiClient>(
 
     client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
     client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds > 0 ? options.RequestTimeoutSeconds : 30);
-});
+})
+.AddHttpMessageHandler<ResilientApiHttpHandler>();
 
 builder.Services.AddSingleton<IConsoleIo, SystemConsoleIo>();
 builder.Services.AddScoped<CreateCampaignWorkflow>();

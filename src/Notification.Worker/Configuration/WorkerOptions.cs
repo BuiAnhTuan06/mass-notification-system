@@ -21,6 +21,8 @@ public sealed class WorkerOptions
 
     public int MaxAutoRetries { get; set; } = 3;
 
+    public string HeartbeatFilePath { get; set; } = string.Empty;
+
     public string ResolveWorkerId()
     {
         string trimmed = (WorkerId ?? string.Empty).Trim();
