@@ -229,6 +229,34 @@ public sealed class CampaignMonitorWorkflow(
         }
     }
 
+    public async Task RetryFailedAsync(CancellationToken cancellationToken = default)
+    {
+        console.WriteLine();
+        console.WriteLine("--- CHẠY LẠI CÁC JOB THẤT BẠI ---");
+        if (!TryReadGuid("Nhập Campaign ID: ", out Guid campaignId))
+        {
+            return;
+        }
+
+        ApiCallResult<RetryFailedDeliveriesResponse> result = await apiClient.RetryFailedAsync(campaignId, cancellationToken);
+        if (!result.IsSuccess || result.Data is null)
+        {
+            console.WriteLine($"[LỖI] Không thể chạy lại job thất bại: {result.ErrorMessage}");
+            return;
+        }
+
+        RetryFailedDeliveriesResponse data = result.Data;
+        if (data.RetriedCount == 0)
+        {
+            console.WriteLine(
+                $"[INFO] Không có job Failed hợp lệ để chạy lại (Trạng thái={data.Status}, Bỏ qua do chạm giới hạn {data.MaxManualRetries} lần={data.SkippedMaxRetriesCount}).");
+            return;
+        }
+
+        console.WriteLine(
+            $"[OK] Đã đưa {data.RetriedCount} job trở lại hàng đợi (Trạng thái={data.Status}, Bỏ qua chạm giới hạn {data.MaxManualRetries} lần={data.SkippedMaxRetriesCount}).");
+    }
+
     private bool TryReadGuid(string prompt, out Guid id)
     {
         console.Write(prompt);

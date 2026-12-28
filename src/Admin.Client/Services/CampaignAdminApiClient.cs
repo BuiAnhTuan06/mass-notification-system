@@ -91,6 +91,14 @@ public sealed class CampaignAdminApiClient(
         return SendJsonAsync<PagedResponse<CampaignDeliveryItemResponse>>(request, cancellationToken);
     }
 
+    public Task<ApiCallResult<RetryFailedDeliveriesResponse>> RetryFailedAsync(
+        Guid campaignId,
+        CancellationToken cancellationToken = default)
+    {
+        HttpRequestMessage request = CreateRequest(HttpMethod.Post, $"/campaigns/{campaignId}/retry-failed");
+        return SendJsonAsync<RetryFailedDeliveriesResponse>(request, cancellationToken);
+    }
+
     private HttpRequestMessage CreateRequest(HttpMethod method, string relativeUrl)
     {
         HttpRequestMessage request = new(method, relativeUrl);

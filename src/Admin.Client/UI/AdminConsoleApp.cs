@@ -59,7 +59,7 @@ public sealed class AdminConsoleApp(
                     await monitorWorkflow.ViewDeliveriesAsync(cancellationToken);
                     break;
                 case "6":
-                    console.WriteLine($"[INFO] Chức năng '{choice}' sẽ được kích hoạt ở các bước tiếp theo.");
+                    await monitorWorkflow.RetryFailedAsync(cancellationToken);
                     break;
 
                 default:

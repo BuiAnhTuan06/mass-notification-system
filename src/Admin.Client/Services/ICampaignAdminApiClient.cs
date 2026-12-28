@@ -35,4 +35,8 @@ public interface ICampaignAdminApiClient
         int page = 1,
         int pageSize = 20,
         CancellationToken cancellationToken = default);
+
+    Task<ApiCallResult<RetryFailedDeliveriesResponse>> RetryFailedAsync(
+        Guid campaignId,
+        CancellationToken cancellationToken = default);
 }

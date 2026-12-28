@@ -42,6 +42,13 @@ public static class CampaignEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        group.MapPost("/{id:guid}/retry-failed", RetryFailedDeliveriesAsync)
+            .WithName("RetryFailedDeliveries")
+            .Produces<RetryFailedDeliveriesResponse>(StatusCodes.Status202Accepted)
+            .Produces<RetryFailedDeliveriesResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         group.MapGet("/{id:guid}/deliveries", GetCampaignDeliveriesAsync)
             .WithName("GetCampaignDeliveries")
             .Produces<PagedResponse<CampaignDeliveryItemResponse>>(StatusCodes.Status200OK)
@@ -321,6 +328,45 @@ public static class CampaignEndpoints
                 detail: result.ConflictDetail
                     ?? $"Chiến dịch '{id}' đang ở trạng thái '{result.CurrentStatus}', chỉ cho phép kích hoạt từ trạng thái 'Draft'.",
                 statusCode: StatusCodes.Status409Conflict),
+            _ => Results.Accepted($"/campaigns/{id}", result.Response)
+        };
+    }
+
+    private static async Task<IResult> RetryFailedDeliveriesAsync(
+        Guid id,
+        HttpContext httpContext,
+        CampaignJobGenerator jobGenerator,
+        CancellationToken cancellationToken)
+    {
+        string? correlationId = httpContext.Request.Headers[MessagingConstants.CorrelationIdHeader].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(correlationId))
+        {
+            correlationId = $"corr-{Guid.CreateVersion7():N}";
+        }
+        else
+        {
+            correlationId = correlationId.Trim();
+        }
+
+        httpContext.Response.Headers[MessagingConstants.CorrelationIdHeader] = correlationId;
+
+        CampaignJobGenerator.RetryResult result = await jobGenerator.RetryFailedDeliveriesAsync(
+            id,
+            correlationId,
+            cancellationToken);
+
+        return result.Outcome switch
+        {
+            CampaignJobGenerator.RetryOutcome.NotFound => Results.Problem(
+                title: "Không tìm thấy chiến dịch.",
+                detail: $"Chiến dịch với mã '{id}' không tồn tại.",
+                statusCode: StatusCodes.Status404NotFound),
+            CampaignJobGenerator.RetryOutcome.InvalidState => Results.Problem(
+                title: "Không thể chạy lại các lượt gửi thất bại.",
+                detail: result.ConflictDetail
+                    ?? $"Chiến dịch '{id}' đang ở trạng thái '{result.CurrentStatus}', chưa thể chạy lại job thất bại.",
+                statusCode: StatusCodes.Status409Conflict),
+            CampaignJobGenerator.RetryOutcome.NoEligibleDeliveries => Results.Ok(result.Response),
             _ => Results.Accepted($"/campaigns/{id}", result.Response)
         };
     }

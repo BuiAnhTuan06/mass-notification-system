@@ -105,6 +105,12 @@ public class AdminClientMonitorWorkflowTests
                 HttpStatusCode.OK,
                 new PagedResponse<CampaignDeliveryItemResponse>([item], 1, page, pageSize, 1)));
         }
+
+        public Task<ApiCallResult<RetryFailedDeliveriesResponse>> RetryFailedAsync(
+            Guid campaignId, CancellationToken cancellationToken = default)
+            => Task.FromResult(ApiCallResult<RetryFailedDeliveriesResponse>.Success(
+                HttpStatusCode.Accepted,
+                new RetryFailedDeliveriesResponse(campaignId, "Running", 1, 0, 3, DateTimeOffset.UtcNow)));
     }
 
     [Fact]

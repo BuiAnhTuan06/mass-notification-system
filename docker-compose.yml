@@ -66,6 +66,7 @@ services:
       RabbitMq__VirtualHost: ${RABBITMQ_DEFAULT_VHOST:-/}
       RabbitMq__RetryDelayMs: "${RABBITMQ_RETRY_DELAY_MS:-5000}"
       Auth__ApiKey: ${AUTH_API_KEY:-dev-admin-api-key-change-me}
+      CampaignProcessing__MaxManualRetries: "${CAMPAIGN_MAX_MANUAL_RETRIES:-3}"
     ports:
       - "${API_HOST_PORT:-5080}:8080"
     networks:

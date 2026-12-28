@@ -74,6 +74,10 @@ public class AdminClientCreateCampaignTests
         public Task<ApiCallResult<PagedResponse<CampaignDeliveryItemResponse>>> GetDeliveriesAsync(
             Guid campaignId, DeliveryStatus? status = null, int page = 1, int pageSize = 20, CancellationToken cancellationToken = default)
             => throw new NotImplementedException();
+
+        public Task<ApiCallResult<RetryFailedDeliveriesResponse>> RetryFailedAsync(
+            Guid campaignId, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
     }
 
     [Fact]

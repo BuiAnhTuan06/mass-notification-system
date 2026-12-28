@@ -157,4 +157,85 @@ public sealed class CampaignStateCoordinator(NotificationDbContext dbContext)
             gate.Release();
         }
     }
+
+    public async Task<TransitionAttemptResult> TryPrepareRetryFailedAsync(
+        Guid campaignId,
+        DateTimeOffset retriedAtUtc,
+        int eligibleFailedDeliveries,
+        CancellationToken cancellationToken = default)
+    {
+        if (dbContext.Database.IsRelational())
+        {
+            if (eligibleFailedDeliveries > 0)
+            {
+                int affected = await dbContext.Campaigns
+                    .Where(c => c.Id == campaignId && c.Status != CampaignStatus.Draft)
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(c => c.Status, CampaignStatus.Running)
+                        .SetProperty(c => c.CompletedAtUtc, (DateTimeOffset?)null)
+                        .SetProperty(c => c.UpdatedAtUtc, retriedAtUtc),
+                        cancellationToken);
+
+                if (affected == 1)
+                {
+                    return new TransitionAttemptResult(TransitionOutcome.Succeeded, CampaignStatus.Running);
+                }
+            }
+
+            CampaignStatus? currentStatus = await dbContext.Campaigns
+                .AsNoTracking()
+                .Where(c => c.Id == campaignId)
+                .Select(c => (CampaignStatus?)c.Status)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (!currentStatus.HasValue)
+            {
+                return new TransitionAttemptResult(TransitionOutcome.NotFound);
+            }
+
+            StateTransitionDecision denial = CampaignStateMachine.Evaluate(
+                currentStatus.Value,
+                CampaignTrigger.RetryFailed,
+                failedDeliveries: eligibleFailedDeliveries);
+
+            return new TransitionAttemptResult(
+                TransitionOutcome.Conflict,
+                currentStatus.Value,
+                denial.DenialReason);
+        }
+
+        SemaphoreSlim gate = InMemoryLocks.GetOrAdd(campaignId, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            Campaign? campaign = await dbContext.Campaigns
+                .FirstOrDefaultAsync(c => c.Id == campaignId, cancellationToken);
+
+            if (campaign is null)
+            {
+                return new TransitionAttemptResult(TransitionOutcome.NotFound);
+            }
+
+            StateTransitionDecision decision = CampaignStateMachine.Apply(
+                campaign,
+                CampaignTrigger.RetryFailed,
+                retriedAtUtc,
+                failedDeliveries: eligibleFailedDeliveries);
+
+            if (!decision.IsAllowed)
+            {
+                return new TransitionAttemptResult(
+                    TransitionOutcome.Conflict,
+                    campaign.Status,
+                    decision.DenialReason);
+            }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return new TransitionAttemptResult(TransitionOutcome.Succeeded, campaign.Status);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 }

@@ -133,3 +133,8 @@ Accept: application/json
 ### 15. Tra cứu chiến dịch không tồn tại (kỳ vọng 404 Not Found)
 GET {{baseUrl}}/campaigns/00000000-0000-0000-0000-000000000000
 Accept: application/json
+
+### 16. Chạy lại các lượt gửi thất bại của chiến dịch (kỳ vọng 202 Accepted hoặc 200 OK nếu không còn job Failed hợp lệ)
+POST {{baseUrl}}/campaigns/{{campaignId}}/retry-failed
+X-Correlation-Id: corr-http-retry-001
+Accept: application/json
