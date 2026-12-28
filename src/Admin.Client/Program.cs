@@ -2,6 +2,7 @@
 using Admin.Client.Configuration;
 using Admin.Client.Services;
 using Admin.Client.UI;
+using Admin.Client.Workflows;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -26,6 +27,7 @@ builder.Services.AddHttpClient<ICampaignAdminApiClient, CampaignAdminApiClient>(
 });
 
 builder.Services.AddSingleton<IConsoleIo, SystemConsoleIo>();
+builder.Services.AddScoped<CreateCampaignWorkflow>();
 builder.Services.AddSingleton<AdminConsoleApp>();
 
 using IHost host = builder.Build();

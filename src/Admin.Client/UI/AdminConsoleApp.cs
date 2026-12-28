@@ -1,5 +1,6 @@
 using Admin.Client.Configuration;
 using Admin.Client.Services;
+using Admin.Client.Workflows;
 using Microsoft.Extensions.Options;
 
 namespace Admin.Client.UI;
@@ -9,6 +10,7 @@ namespace Admin.Client.UI;
 /// </summary>
 public sealed class AdminConsoleApp(
     ICampaignAdminApiClient apiClient,
+    CreateCampaignWorkflow createCampaignWorkflow,
     IConsoleIo console,
     IOptions<ApiClientOptions> optionsAccessor)
 {
@@ -41,6 +43,8 @@ public sealed class AdminConsoleApp(
             switch (choice)
             {
                 case "1":
+                    await createCampaignWorkflow.ExecuteAsync(cancellationToken);
+                    break;
                 case "2":
                 case "3":
                 case "4":

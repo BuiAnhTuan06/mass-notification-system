@@ -3,6 +3,7 @@ using System.Text;
 using Admin.Client.Configuration;
 using Admin.Client.Services;
 using Admin.Client.UI;
+using Admin.Client.Workflows;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Shared.Contracts.Campaigns;
@@ -143,7 +144,8 @@ public class AdminClientApiTests
 
         CampaignAdminApiClient apiClient = new(httpClient, options);
         FakeConsoleIo console = new("0");
-        AdminConsoleApp app = new(apiClient, console, options);
+        CreateCampaignWorkflow createWorkflow = new(apiClient, console);
+        AdminConsoleApp app = new(apiClient, createWorkflow, console, options);
 
         await app.RunAsync();
 
