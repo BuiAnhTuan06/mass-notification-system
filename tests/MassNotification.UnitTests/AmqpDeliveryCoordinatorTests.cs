@@ -19,12 +19,19 @@ public class AmqpDeliveryCoordinatorTests
     private sealed class RecordingConsumerChannel : IAmqpConsumerChannel
     {
         public List<ushort> ConfiguredPrefetchCounts { get; } = [];
+        public ConcurrentQueue<NotificationJobMessage> RetryPublishedJobs { get; } = new();
         public ConcurrentQueue<ulong> AckedTags { get; } = new();
         public ConcurrentQueue<(ulong DeliveryTag, bool Requeue)> NackedTags { get; } = new();
 
         public Task SetPrefetchAsync(ushort prefetchCount, CancellationToken cancellationToken = default)
         {
             ConfiguredPrefetchCounts.Add(prefetchCount);
+            return Task.CompletedTask;
+        }
+
+        public Task PublishRetryAsync(NotificationJobMessage retryJob, CancellationToken cancellationToken = default)
+        {
+            RetryPublishedJobs.Enqueue(retryJob);
             return Task.CompletedTask;
         }
 

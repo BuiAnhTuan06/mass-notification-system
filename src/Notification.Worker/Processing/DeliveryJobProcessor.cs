@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Notification.Worker.Configuration;
 using Notification.Worker.Data;
 using Notification.Worker.Sending;
 using Shared.Contracts.Enums;
@@ -8,16 +10,18 @@ using Shared.Contracts.Messages;
 namespace Notification.Worker.Processing;
 
 /// <summary>
-/// Thực thi gửi thông báo qua INotificationSender và ghi nhận kết quả Sent/Failed vào PostgreSQL.
+/// Thực thi gửi thông báo qua INotificationSender và ghi nhận kết quả Sent/Pending(Retry)/Failed(DLQ) vào PostgreSQL.
 /// </summary>
 public sealed class DeliveryJobProcessor(
     WorkerDbContext dbContext,
     INotificationSenderResolver senderResolver,
+    IOptions<WorkerOptions> optionsAccessor,
     ILogger<DeliveryJobProcessor> logger) : INotificationJobProcessor
 {
     private const int MaxErrorLength = 1000;
     private const int MaxWorkerIdLength = 100;
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> InMemoryCompletionLocks = new();
+    private readonly WorkerOptions _options = optionsAccessor.Value;
 
     public async Task<JobConsumeDisposition> ProcessAsync(
         NotificationJobMessage job,
@@ -76,17 +80,37 @@ public sealed class DeliveryJobProcessor(
         string errorText = string.IsNullOrWhiteSpace(sendResult.ErrorMessage)
             ? "Gửi thông báo thất bại."
             : sendResult.ErrorMessage.Trim();
+        string truncatedError = errorText.Length > MaxErrorLength ? errorText[..MaxErrorLength] : errorText;
+        int maxAutoRetries = Math.Max(0, _options.MaxAutoRetries);
+
+        delivery.SentAtUtc = null;
+        delivery.LastError = truncatedError;
+
+        if (job.RetryAttempt < maxAutoRetries)
+        {
+            delivery.Status = DeliveryStatus.Pending;
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            logger.LogWarning(
+                "Delivery {DeliveryId} tạm thất bại bởi {WorkerId} (Attempt={AttemptCount}, Retry={RetryAttempt}/{MaxAutoRetries}); đẩy sang retry queue: {Error}.",
+                delivery.Id,
+                delivery.ProcessedByWorker,
+                delivery.AttemptCount,
+                job.RetryAttempt + 1,
+                maxAutoRetries,
+                delivery.LastError);
+
+            return JobConsumeDisposition.Retry;
+        }
 
         delivery.Status = DeliveryStatus.Failed;
-        delivery.SentAtUtc = null;
-        delivery.LastError = errorText.Length > MaxErrorLength ? errorText[..MaxErrorLength] : errorText;
-
         await dbContext.SaveChangesAsync(cancellationToken);
         await TryCompleteCampaignIfFinishedAsync(delivery.CampaignId, now, cancellationToken);
 
-        logger.LogWarning(
-            "Đã ghi nhận Delivery {DeliveryId} -> Failed bởi {WorkerId} (Attempt={AttemptCount}): {Error}.",
+        logger.LogError(
+            "Delivery {DeliveryId} -> Failed (đã hết {MaxAutoRetries} lần auto-retry) bởi {WorkerId} (Attempt={AttemptCount}); chuyển DLQ: {Error}.",
             delivery.Id,
+            maxAutoRetries,
             delivery.ProcessedByWorker,
             delivery.AttemptCount,
             delivery.LastError);

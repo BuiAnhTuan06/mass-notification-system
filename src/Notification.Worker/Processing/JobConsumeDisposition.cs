@@ -7,5 +7,6 @@ public enum JobConsumeDisposition
 {
     Ack = 0,
     DeadLetter = 1,
-    Requeue = 2
+    Requeue = 2,
+    Retry = 3
 }

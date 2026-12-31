@@ -79,6 +79,18 @@ public sealed class AmqpDeliveryCoordinator(
                     await SafeAckAsync(channel, deliveryTag);
                     break;
 
+                case JobConsumeDisposition.Retry:
+                    NotificationJobMessage nextRetryJob = job with
+                    {
+                        MessageId = Guid.CreateVersion7(),
+                        RetryAttempt = job.RetryAttempt + 1,
+                        CorrelationId = correlationId,
+                        EnqueuedAtUtc = DateTimeOffset.UtcNow
+                    };
+                    await channel.PublishRetryAsync(nextRetryJob, cancellationToken);
+                    await SafeAckAsync(channel, deliveryTag);
+                    break;
+
                 case JobConsumeDisposition.DeadLetter:
                     await SafeNackAsync(channel, deliveryTag, requeue: false);
                     break;

@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Notification.Worker.Configuration;
 using Notification.Worker.Data;
 using Notification.Worker.Processing;
 using Notification.Worker.Sending;
@@ -77,6 +79,7 @@ public class DeliveryJobProcessorTests
         DeliveryJobProcessor processor = new(
             db,
             new NotificationSenderResolver([emailSender]),
+            Options.Create(new WorkerOptions()),
             NullLogger<DeliveryJobProcessor>.Instance);
 
         JobConsumeDisposition disposition = await processor.ProcessAsync(
@@ -119,6 +122,7 @@ public class DeliveryJobProcessorTests
         DeliveryJobProcessor processor = new(
             db,
             new NotificationSenderResolver([smsSender]),
+            Options.Create(new WorkerOptions { MaxAutoRetries = 0 }),
             NullLogger<DeliveryJobProcessor>.Instance);
 
         JobConsumeDisposition disposition = await processor.ProcessAsync(
@@ -163,6 +167,7 @@ public class DeliveryJobProcessorTests
         DeliveryJobProcessor processor = new(
             db,
             new NotificationSenderResolver([emailSender]),
+            Options.Create(new WorkerOptions()),
             NullLogger<DeliveryJobProcessor>.Instance);
 
         JobConsumeDisposition disposition = await processor.ProcessAsync(
@@ -224,6 +229,7 @@ public class DeliveryJobProcessorTests
         DeliveryJobProcessor processor = new(
             db,
             new NotificationSenderResolver([emailSender]),
+            Options.Create(new WorkerOptions()),
             NullLogger<DeliveryJobProcessor>.Instance);
 
         await processor.ProcessAsync(CreateJob(firstDeliveryId, campaignId), "worker-node-1");
@@ -236,6 +242,7 @@ public class DeliveryJobProcessorTests
         DeliveryJobProcessor failingProcessor = new(
             db,
             new NotificationSenderResolver([failingSender]),
+            Options.Create(new WorkerOptions { MaxAutoRetries = 0 }),
             NullLogger<DeliveryJobProcessor>.Instance);
 
         await failingProcessor.ProcessAsync(CreateJob(secondDeliveryId, campaignId), "worker-node-2");
