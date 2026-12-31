@@ -63,7 +63,9 @@ public sealed class AmqpDeliveryCoordinator(
             ["WorkerId"] = workerId,
             ["CorrelationId"] = correlationId,
             ["CampaignId"] = job.CampaignId,
-            ["DeliveryId"] = job.DeliveryId
+            ["DeliveryId"] = job.DeliveryId,
+            ["MessageId"] = job.MessageId,
+            ["RetryAttempt"] = job.RetryAttempt
         });
 
         try

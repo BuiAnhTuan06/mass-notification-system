@@ -1,6 +1,7 @@
 using MassNotification.CampaignApi.Campaigns;
 using MassNotification.CampaignApi.Data;
 using MassNotification.CampaignApi.Domain.Entities;
+using MassNotification.CampaignApi.Middleware;
 using Microsoft.EntityFrameworkCore;
 using Shared.Contracts.Campaigns;
 using Shared.Contracts.Common;
@@ -60,10 +61,12 @@ public static class CampaignEndpoints
 
     private static async Task<IResult> CreateCampaignAsync(
         CreateCampaignRequest request,
+        HttpContext httpContext,
         NotificationDbContext dbContext,
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
+        string correlationId = httpContext.GetCorrelationId();
         CreateCampaignValidator.ValidationResult validation = CreateCampaignValidator.ValidateAndNormalize(request);
         if (!validation.IsValid || validation.Data is null)
         {
@@ -104,11 +107,12 @@ public static class CampaignEndpoints
 
         ILogger logger = loggerFactory.CreateLogger("MassNotification.CampaignApi.CampaignEndpoints");
         logger.LogInformation(
-            "Đã tạo chiến dịch {CampaignId} kênh {Channel} với {TotalRecipients} người nhận (đã loại bỏ {Duplicates} trùng lặp).",
+            "Đã tạo chiến dịch {CampaignId} kênh {Channel} với {TotalRecipients} người nhận (đã loại bỏ {Duplicates} trùng lặp, CorrelationId: {CorrelationId}).",
             campaign.Id,
             campaign.Channel,
             campaign.TotalRecipients,
-            data.DuplicateRecipientsRemoved);
+            data.DuplicateRecipientsRemoved,
+            correlationId);
 
         CreateCampaignResponse response = new(
             campaign.Id,
@@ -300,17 +304,7 @@ public static class CampaignEndpoints
         CampaignJobGenerator jobGenerator,
         CancellationToken cancellationToken)
     {
-        string? correlationId = httpContext.Request.Headers[MessagingConstants.CorrelationIdHeader].FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(correlationId))
-        {
-            correlationId = $"corr-{Guid.CreateVersion7():N}";
-        }
-        else
-        {
-            correlationId = correlationId.Trim();
-        }
-
-        httpContext.Response.Headers[MessagingConstants.CorrelationIdHeader] = correlationId;
+        string correlationId = httpContext.GetCorrelationId();
 
         CampaignJobGenerator.StartResult result = await jobGenerator.StartCampaignAsync(
             id,
@@ -338,17 +332,7 @@ public static class CampaignEndpoints
         CampaignJobGenerator jobGenerator,
         CancellationToken cancellationToken)
     {
-        string? correlationId = httpContext.Request.Headers[MessagingConstants.CorrelationIdHeader].FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(correlationId))
-        {
-            correlationId = $"corr-{Guid.CreateVersion7():N}";
-        }
-        else
-        {
-            correlationId = correlationId.Trim();
-        }
-
-        httpContext.Response.Headers[MessagingConstants.CorrelationIdHeader] = correlationId;
+        string correlationId = httpContext.GetCorrelationId();
 
         CampaignJobGenerator.RetryResult result = await jobGenerator.RetryFailedDeliveriesAsync(
             id,

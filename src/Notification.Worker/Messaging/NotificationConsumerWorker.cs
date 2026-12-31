@@ -70,7 +70,7 @@ public sealed class NotificationConsumerWorker(
                 consumer.ReceivedAsync += async (_, ea) =>
                 {
                     byte[] payloadCopy = ea.Body.ToArray();
-                    string? headerCorrelationId = ExtractCorrelationId(ea.BasicProperties?.Headers);
+                    string? headerCorrelationId = ExtractCorrelationId(ea.BasicProperties);
                     ulong deliveryTag = ea.DeliveryTag;
 
                     try
@@ -230,19 +230,32 @@ public sealed class NotificationConsumerWorker(
         logger.LogInformation("NotificationConsumerWorker {WorkerId} đã dừng.", workerId);
     }
 
-    private static string? ExtractCorrelationId(IDictionary<string, object?>? headers)
+    public static string? ExtractCorrelationId(IReadOnlyBasicProperties? properties)
     {
-        if (headers is null || !headers.TryGetValue(MessagingConstants.AmqpCorrelationIdHeader, out object? raw) || raw is null)
+        if (properties is null)
         {
             return null;
         }
 
-        return raw switch
+        IDictionary<string, object?>? headers = properties.Headers;
+        if (headers is not null && headers.TryGetValue(MessagingConstants.AmqpCorrelationIdHeader, out object? raw) && raw is not null)
         {
-            byte[] bytes => Encoding.UTF8.GetString(bytes),
-            ReadOnlyMemory<byte> memory => Encoding.UTF8.GetString(memory.Span),
-            string text => text,
-            _ => raw.ToString()
-        };
+            string? fromHeader = raw switch
+            {
+                byte[] bytes => Encoding.UTF8.GetString(bytes),
+                ReadOnlyMemory<byte> memory => Encoding.UTF8.GetString(memory.Span),
+                string text => text,
+                _ => raw.ToString()
+            };
+
+            if (!string.IsNullOrWhiteSpace(fromHeader))
+            {
+                return fromHeader.Trim();
+            }
+        }
+
+        return string.IsNullOrWhiteSpace(properties.CorrelationId)
+            ? null
+            : properties.CorrelationId.Trim();
     }
 }

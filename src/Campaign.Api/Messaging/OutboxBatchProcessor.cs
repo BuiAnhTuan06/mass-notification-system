@@ -46,6 +46,13 @@ public sealed class OutboxBatchProcessor(
         {
             item.PublishAttempts++;
 
+            using IDisposable? scope = logger.BeginScope(new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["CorrelationId"] = item.CorrelationId,
+                ["OutboxMessageId"] = item.Id,
+                ["DeliveryId"] = item.AggregateId
+            });
+
             try
             {
                 NotificationJobMessage job = JsonSerializer.Deserialize<NotificationJobMessage>(item.Payload, WebJsonOptions)

@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using MassNotification.CampaignApi.Campaigns;
 using MassNotification.CampaignApi.Endpoints;
 using MassNotification.CampaignApi.Extensions;
+using MassNotification.CampaignApi.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,6 +21,7 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
+app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
