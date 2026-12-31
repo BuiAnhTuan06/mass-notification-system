@@ -89,6 +89,44 @@ namespace MassNotification.CampaignApi.Data.Migrations
                     b.ToTable("campaigns", (string)null);
                 });
 
+            modelBuilder.Entity("MassNotification.CampaignApi.Domain.Entities.ConsumedMessage", b =>
+                {
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<Guid>("CampaignId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("campaign_id");
+
+                    b.Property<Guid>("DeliveryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("delivery_id");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("outcome");
+
+                    b.Property<DateTimeOffset>("ProcessedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at_utc");
+
+                    b.Property<string>("WorkerId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("worker_id");
+
+                    b.HasKey("MessageId");
+
+                    b.HasIndex("DeliveryId")
+                        .HasDatabaseName("ix_consumed_messages_delivery_id");
+
+                    b.ToTable("consumed_messages", (string)null);
+                });
+
             modelBuilder.Entity("MassNotification.CampaignApi.Domain.Entities.Delivery", b =>
                 {
                     b.Property<Guid>("Id")

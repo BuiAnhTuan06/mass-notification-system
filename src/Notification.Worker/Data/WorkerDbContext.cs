@@ -11,8 +11,23 @@ public sealed class WorkerDbContext(DbContextOptions<WorkerDbContext> options) :
 
     public DbSet<CampaignRecord> Campaigns => Set<CampaignRecord>();
 
+    public DbSet<ConsumedMessageRecord> ConsumedMessages => Set<ConsumedMessageRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<ConsumedMessageRecord>(builder =>
+        {
+            builder.ToTable("consumed_messages");
+            builder.HasKey(m => m.MessageId);
+
+            builder.Property(m => m.MessageId).HasColumnName("message_id").ValueGeneratedNever();
+            builder.Property(m => m.DeliveryId).HasColumnName("delivery_id").IsRequired();
+            builder.Property(m => m.CampaignId).HasColumnName("campaign_id").IsRequired();
+            builder.Property(m => m.WorkerId).HasColumnName("worker_id").HasMaxLength(100).IsRequired();
+            builder.Property(m => m.Outcome).HasColumnName("outcome").HasMaxLength(20).IsRequired();
+            builder.Property(m => m.ProcessedAtUtc).HasColumnName("processed_at_utc").IsRequired();
+        });
+
         modelBuilder.Entity<CampaignRecord>(builder =>
         {
             builder.ToTable("campaigns");
